@@ -40,7 +40,7 @@ app.get('/healthz', (req, res) => res.json({ ok: true, phase, game: settings.gam
 const GAMES = [
   { id: 'rowing', emoji: '🚣', name: '조정 광클 배틀', desc: '관객 광클로 100m 조정 레이스! 빠른 손가락이 이긴다' },
   { id: 'lotto', emoji: '🎲', name: '로또 추첨기', desc: '유리 믹서에서 공이 뽑혀 챔버로 상승! 번호·이름·참여자 추첨' },
-  { id: 'ox', emoji: '⭕', name: 'OX 퀴즈', desc: 'O/X 버튼으로 정답에 도전! 실시간 집계' },
+  { id: 'ox', emoji: '⭕', name: 'OX 퀴즈', desc: '넌센스·역사·상식 30문항! 10초 타이머·누적 점수 OX 퀴즈' },
   { id: 'chosung', emoji: '🔤', name: '초성 퀴즈', desc: '초성을 보고 정답을 입력! 빠른 정답자가 점수를 따간다' },
   { id: 'balloon', emoji: '🎈', name: '풍선 터뜨리기', desc: '화면 가득 풍선을 터치로 터뜨려 점수를 모아라' },
   { id: 'ten', emoji: '🙈', name: '눈감고 10초', desc: '눈을 감고 10초를 세어 멈춰라! 오차가 적을수록 승리' },
@@ -128,7 +128,10 @@ const settings = {
   namesPool: '',
   drawCount: 6,         // lotto balls to draw (1~20)
   prizeCount: 1,        // racing winners per draw (1~10)
-  danmaku: true
+  danmaku: true,
+  oxCategory: 'all',    // all | nonsense | history | general
+  oxDifficulty: 'all',  // all | 하 | 중 | 상
+  oxShuffle: false      // false = 기본 순서, true = 섞기
 };
 
 const participants = new Map(); // clientId -> { id, nickname, team, score, color, socketId, connected, joinedAt }
@@ -595,88 +598,280 @@ function createLotto() {
   return g;
 }
 
-/* ─────────── 3. ⭕ OX 퀴즈 ─────────── */
+/* ─────────── 3. ⭕ OX 퀴즈 (30문항 · 10초 타이머 · 누적 점수) ─────────── */
+
+const OX_CATEGORIES = { nonsense: '넌센스', history: '역사', general: '상식' };
+const OX_DIFF_POINTS = { '하': 1, '중': 2, '상': 3 };
+const OX_TIME_MS = 10000;
+
+/**
+ * OX 퀴즈 문제 은행 — 넌센스 10 · 역사 10 · 상식 10 = 총 30문항.
+ * 난이도 하(1점) / 중(2점) / 상(3점). 기본 순서는 세 카테고리를 번갈아 배치하고
+ * 난이도가 낮은 문제에서 높은 문제로 올라가도록 구성했다.
+ */
+const OX_QUESTIONS = [
+  /* ── 난이도 하 (1점) ── */
+  { category: 'nonsense', difficulty: '하', q: '‘토마토’를 거꾸로 읽으면 ‘토마토’이다.', ans: 'O', explain: '앞으로 읽어도 뒤로 읽어도 똑같은 회문(回文) 단어이다.' },
+  { category: 'history', difficulty: '하', q: '세종대왕은 한글을 창제했다.', ans: 'O', explain: '1443년 훈민정음을 창제하고 1446년에 반포했다.' },
+  { category: 'general', difficulty: '하', q: '대한민국의 수도는 서울이다.', ans: 'O', explain: '대한민국의 수도는 서울특별시이다.' },
+  { category: 'nonsense', difficulty: '하', q: '‘치킨’을 거꾸로 읽으면 ‘니킥’이다.', ans: 'O', explain: '치킨을 뒤에서부터 읽으면 ‘니킥’이 된다.' },
+  { category: 'history', difficulty: '하', q: '신라의 수도는 경주였다.', ans: 'O', explain: '신라는 경주(금성)를 수도로 삼았다.' },
+  { category: 'general', difficulty: '하', q: '1년은 12개월이다.', ans: 'O', explain: '1년은 12개월, 365일(윤년은 366일)이다.' },
+  { category: 'nonsense', difficulty: '하', q: '‘사흘’은 4일을 뜻한다.', ans: 'X', explain: '사흘은 3일이고 나흘이 4일이다.' },
+  { category: 'history', difficulty: '하', q: '광복절은 8월 15일이다.', ans: 'O', explain: '1945년 8월 15일 일본의 항복으로 광복을 맞았다.' },
+  { category: 'general', difficulty: '하', q: '펭귄은 날 수 있는 새이다.', ans: 'X', explain: '펭귄은 새이지만 하늘을 날지 못하고 물속을 헤엄친다.' },
+  { category: 'nonsense', difficulty: '하', q: '‘물고기’의 반대말은 ‘불고기’다.', ans: 'O', explain: '물↔불을 바꾼 말장난이며 실제 반대말은 아니다.' },
+  { category: 'history', difficulty: '하', q: '조선의 마지막 왕은 고종이다.', ans: 'X', explain: '조선의 마지막 왕은 순종이다. 고종은 대한제국을 선포한 황제다.' },
+  { category: 'general', difficulty: '하', q: '거미는 곤충이다.', ans: 'X', explain: '거미는 다리가 8개인 절지동물로, 다리가 6개인 곤충이 아니다.' },
+
+  /* ── 난이도 중 (2점) ── */
+  { category: 'nonsense', difficulty: '중', q: '‘오리무중(五里霧中)’은 오리가 다섯 마리 없다는 뜻이다.', ans: 'X', explain: '‘오 리(5리) 안이 짙은 안개 속’이라는 뜻으로, 오리와는 관계없다.' },
+  { category: 'history', difficulty: '중', q: '조선은 1392년 이성계가 세웠다.', ans: 'O', explain: '이성계가 1392년 조선을 건국했다.' },
+  { category: 'general', difficulty: '중', q: '인체에서 가장 큰 내장 기관은 간이다.', ans: 'O', explain: '가장 큰 내장 기관은 간이고, 몸 전체에서 가장 큰 기관은 피부이다.' },
+  { category: 'nonsense', difficulty: '중', q: '‘썰렁해’는 실제로 있는 바다 이름이다.', ans: 'X', explain: '‘썰렁해’는 추운 바다를 빗댄 말장난이며 실제 지명이 아니다.' },
+  { category: 'history', difficulty: '중', q: '고구려를 세운 사람은 온조왕이다.', ans: 'X', explain: '고구려는 주몽(동명성왕)이 세웠고, 백제를 세운 사람이 온조왕이다.' },
+  { category: 'general', difficulty: '중', q: '물은 1기압에서 100℃에 끓는다.', ans: 'O', explain: '1기압 기준 물의 끓는점은 100℃이다.' },
+  { category: 'nonsense', difficulty: '중', q: '‘소주’를 거꾸로 읽으면 ‘주소’이다.', ans: 'O', explain: '소주를 뒤에서부터 읽으면 ‘주소’가 된다.' },
+  { category: 'history', difficulty: '중', q: '3·1 운동은 1919년 3월 1일에 일어났다.', ans: 'O', explain: '1919년 3월 1일 독립선언서를 발표하며 전국으로 퍼져 나갔다.' },
+  { category: 'general', difficulty: '중', q: '빛은 소리보다 느리게 전달된다.', ans: 'X', explain: '빛은 초속 약 30만 km, 소리는 공기 중 초속 약 340m로 빛이 훨씬 빠르다.' },
+
+  /* ── 난이도 상 (3점) ── */
+  { category: 'nonsense', difficulty: '상', q: '‘별똥별’을 거꾸로 읽으면 ‘별똥별’이다.', ans: 'O', explain: '앞뒤를 뒤집어도 같은 회문(回文) 단어이다.' },
+  { category: 'history', difficulty: '상', q: '삼국통일을 이룬 나라는 고구려이다.', ans: 'X', explain: '신라가 당과 연합해 백제·고구려를 멸망시키고 삼국을 통일했다.' },
+  { category: 'general', difficulty: '상', q: '태양계에서 가장 뜨거운 행성은 수성이다.', ans: 'X', explain: '가장 뜨거운 행성은 금성이다. 짙은 이산화탄소 대기의 온실효과 때문이다.' },
+  { category: 'nonsense', difficulty: '상', q: '‘신발’을 거꾸로 읽으면 ‘발신’이다.', ans: 'O', explain: '신발을 뒤에서부터 읽으면 ‘발신’이 된다.' },
+  { category: 'history', difficulty: '상', q: '임진왜란은 1592년부터 1598년까지 7년간 이어졌다.', ans: 'O', explain: '1592년 발발해 정유재란까지 이어지다 1598년에 끝났다.' },
+  { category: 'general', difficulty: '상', q: '인류가 처음으로 달에 착륙한 것은 1969년이다.', ans: 'O', explain: '1969년 7월 아폴로 11호가 달에 착륙했다.' },
+  { category: 'nonsense', difficulty: '상', q: '‘국수’를 거꾸로 읽으면 ‘수국’이다.', ans: 'O', explain: '국수를 뒤에서부터 읽으면 꽃 이름인 ‘수국’이 된다.' },
+  { category: 'history', difficulty: '상', q: '대한제국은 1897년 고종이 황제에 오르며 선포되었다.', ans: 'O', explain: '1897년 고종이 환구단에서 황제로 즉위하고 국호를 대한제국으로 정했다.' },
+  { category: 'general', difficulty: '상', q: '지구에서 가장 깊은 바다는 마리아나 해구다.', ans: 'O', explain: '태평양의 마리아나 해구는 수심이 약 11km에 이른다.' }
+];
+
+function buildOxList() {
+  const cat = settings.oxCategory || 'all';
+  const dif = settings.oxDifficulty || 'all';
+  let list = OX_QUESTIONS.filter((q) => (cat === 'all' || q.category === cat) && (dif === 'all' || q.difficulty === dif));
+  if (settings.oxShuffle) list = shuffle(list);
+  return list.map((q) => ({
+    ...q,
+    categoryName: OX_CATEGORIES[q.category] || q.category,
+    points: OX_DIFF_POINTS[q.difficulty] || 1
+  }));
+}
 
 function createOx() {
   const g = {
-    id: 'ox', timers: [], status: 'ready', question: '', answer: 'O',
-    timeLimitMs: 10000, endsAt: null, responses: {}, round: 0, tally: null,
-    correctCount: 0, points: 50
+    id: 'ox', timers: [], status: 'ready',
+    list: [], idx: -1, round: 0, questionNo: 0,
+    question: '', answer: '', explain: '', difficulty: '', category: '', categoryName: '',
+    points: 0, isCustom: false, timeLimitMs: OX_TIME_MS, endsAt: null,
+    responses: {}, tally: null, correctCount: 0,
+    history: [], results: null, tickAcc: 0
   };
 
-  g.start = function () { return true; };
+  function resetCurrentFields() {
+    g.question = ''; g.answer = ''; g.explain = ''; g.difficulty = ''; g.category = ''; g.categoryName = '';
+    g.points = 0; g.isCustom = false; g.timeLimitMs = OX_TIME_MS; g.endsAt = null;
+    g.responses = {}; g.tally = null; g.correctCount = 0; g.questionNo = 0;
+  }
+
+  function prepare() {
+    g.list = buildOxList();
+    g.idx = -1; g.round = 0; g.history = []; g.results = null; g.tickAcc = 0;
+    resetCurrentFields();
+    g.status = g.list.length ? 'ready' : 'finished';
+  }
+  prepare();
 
   function tallyNow() {
     let O = 0, X = 0;
-    for (const c of Object.values(g.responses)) { if (c === 'O') O++; else X++; }
+    for (const c of Object.values(g.responses)) { if (c === 'O') O++; else if (c === 'X') X++; }
     return { O, X };
   }
 
-  function revealOx() {
+  function loadQuestion(item, idx) {
+    g.idx = idx;
+    g.question = String(item.q || item.question || '').slice(0, 300);
+    g.answer = (item.ans === 'X' || item.answer === 'X') ? 'X' : 'O';
+    g.explain = String(item.explain || '').slice(0, 400);
+    g.difficulty = OX_DIFF_POINTS[item.difficulty] ? item.difficulty : '중';
+    g.category = item.category || 'general';
+    g.categoryName = item.categoryName || OX_CATEGORIES[g.category] || '상식';
+    g.points = OX_DIFF_POINTS[g.difficulty] || 1;
+    g.isCustom = !!item.isCustom;
+    g.questionNo = item.isCustom ? 0 : (idx >= 0 ? idx + 1 : 0);
+    g.responses = {}; g.tally = null; g.correctCount = 0; g.endsAt = null;
+  }
+
+  function openQuestion(secOverride) {
+    clearGameTimers(g);
+    let sec = Number(secOverride);
+    if (!isFinite(sec) || sec <= 0) sec = OX_TIME_MS / 1000;
+    sec = Math.max(3, Math.min(120, sec));
+    g.timeLimitMs = Math.round(sec * 1000);
+    g.endsAt = Date.now() + g.timeLimitMs;
+    g.responses = {}; g.tally = null; g.correctCount = 0; g.tickAcc = 0;
+    g.round++;
+    g.status = 'open';
+    if (phase === 'finished' || phase === 'lobby') { phase = 'playing'; pausedAt = null; }
+    gLater(g.timeLimitMs, () => { if (g.status === 'open') revealOx(true); });
+    emitEvent('ox:ask', {
+      round: g.round, questionNo: g.questionNo, totalQuestions: g.list.length, isCustom: g.isCustom,
+      question: g.question, category: g.category, categoryName: g.categoryName,
+      difficulty: g.difficulty, points: g.points, timeLimitMs: g.timeLimitMs, endsAt: g.endsAt
+    });
+    broadcastAll();
+  }
+
+  function revealOx(auto) {
     if (g.status !== 'open') return;
+    clearGameTimers(g);
     g.status = 'revealed'; g.endsAt = null;
     const t = tallyNow(); g.tally = t;
+    const answered = Object.keys(g.responses).length;
     let correct = 0;
     for (const [cid, choice] of Object.entries(g.responses)) {
       if (choice === g.answer) { addScore(cid, g.points); correct++; }
     }
     g.correctCount = correct;
-    emitEvent('ox:reveal', { answer: g.answer, tally: t, correctCount: correct, total: Object.keys(g.responses).length, points: g.points });
+    const rec = {
+      round: g.round, questionNo: g.questionNo, isCustom: g.isCustom, question: g.question,
+      category: g.category, categoryName: g.categoryName, difficulty: g.difficulty, points: g.points,
+      answer: g.answer, explain: g.explain, tally: t, answered, correctCount: correct, auto: !!auto
+    };
+    g.history.push(rec);
+    if (g.history.length > 100) g.history.shift();
+    emitEvent('ox:reveal', { ...rec, total: answered });
     broadcastAll();
   }
 
+  function finishOx() {
+    if (g.status === 'finished') return;
+    clearGameTimers(g);
+    g.status = 'finished'; g.endsAt = null; phase = 'finished'; pausedAt = null;
+    g.results = sortedParticipants().map((p, i) => ({
+      rank: i + 1, id: p.id, nickname: p.nickname, team: p.team, color: p.color, score: p.score
+    }));
+    emitEvent('ox:finish', { results: g.results.slice(0, 10), totalQuestions: g.history.length });
+    broadcastAll();
+  }
+
+  g.start = function () {
+    clearGameTimers(g);
+    prepare();
+    return true;
+  };
+
   g.action = function (type, payload) {
-    if (type === 'ox:ask') {
-      const q = String((payload && payload.question) || '').trim().slice(0, 300);
-      const ans = payload && payload.answer === 'X' ? 'X' : 'O';
-      let sec = Number(payload && payload.timeLimitSec);
-      if (!isFinite(sec) || sec <= 0) sec = DIFF[settings.difficulty].oxSec;
-      sec = Math.max(3, Math.min(120, sec));
-      if (!q) { toastHost('문제 내용을 입력하세요.', 'warn'); return; }
-      clearGameTimers(g);
-      if (phase === 'finished' || phase === 'lobby') { phase = 'playing'; pausedAt = null; }
-      g.question = q; g.answer = ans; g.points = DIFF[settings.difficulty].oxPoints;
-      g.timeLimitMs = Math.round(sec * 1000); g.endsAt = Date.now() + g.timeLimitMs;
-      g.responses = {}; g.tally = null; g.correctCount = 0; g.round++; g.status = 'open';
-      gLater(g.timeLimitMs, () => { if (g.status === 'open') revealOx(); });
-      emitEvent('ox:ask', { round: g.round, question: q, timeLimitMs: g.timeLimitMs, endsAt: g.endsAt });
-      broadcastAll();
+    if (type === 'ox:start') {
+      if (phase === 'paused') { toastHost('일시정지 중입니다. 재개 후 시작하세요.', 'warn'); return; }
+      if (g.status === 'open') { toastHost('이미 문제가 진행 중입니다.', 'warn'); return; }
+      if (g.status === 'revealed') { toastHost('다음 문제는 [⏭ 다음 문제]를 누르세요.', 'warn'); return; }
+      if (g.status === 'finished') { toastHost('모든 문제가 끝났습니다. [🔄 새 게임] 또는 초기화로 다시 시작하세요.', 'warn'); return; }
+      if (!g.list.length) g.list = buildOxList();
+      if (!g.list.length) { toastHost('출제할 문제가 없습니다.', 'warn'); return; }
+      if (g.idx < 0) loadQuestion(g.list[0], 0);
+      openQuestion();
     } else if (type === 'ox:reveal') {
-      if (g.status === 'open') revealOx();
+      if (g.status === 'open') revealOx(false);
+      else toastHost('진행 중인 문제가 없습니다.', 'warn');
+    } else if (type === 'ox:next' || type === 'ox:advance') {
+      if (phase === 'paused') { toastHost('일시정지 중입니다. 재개 후 진행하세요.', 'warn'); return; }
+      if (g.status === 'open') revealOx(false);
+      if (g.status === 'finished') { toastHost('마지막 문제까지 모두 끝났습니다.', 'warn'); return; }
+      if (!g.list.length) g.list = buildOxList();
+      if (g.idx + 1 >= g.list.length) { finishOx(); return; }
+      loadQuestion(g.list[g.idx + 1], g.idx + 1);
+      openQuestion();
+    } else if (type === 'ox:ask') {
+      // 직접 출제(커스텀 문제) — 기존 기능 유지, 즉시 10초 타이머 시작
+      if (phase === 'paused') { toastHost('일시정지 중입니다. 재개 후 시작하세요.', 'warn'); return; }
+      const q = String((payload && (payload.question || payload.q)) || '').trim().slice(0, 300);
+      if (!q) { toastHost('문제 내용을 입력하세요.', 'warn'); return; }
+      const ans = payload && (payload.answer === 'X' || payload.ans === 'X') ? 'X' : 'O';
+      const explain = String((payload && (payload.explain || payload.explanation)) || '').trim().slice(0, 400);
+      const difficulty = payload && OX_DIFF_POINTS[payload.difficulty] ? payload.difficulty : '중';
+      loadQuestion({ q, ans, explain, difficulty, category: 'custom', categoryName: '직접 출제', isCustom: true }, g.idx);
+      openQuestion(payload && payload.timeLimitSec);
     } else if (type === 'ox:reset') {
       clearGameTimers(g);
-      g.status = 'ready'; g.question = ''; g.answer = 'O'; g.tally = null; g.responses = {}; g.endsAt = null; g.round = 0; g.correctCount = 0;
+      prepare();
       broadcastAll();
     }
   };
 
   g.playAction = function (type, payload, p) {
-    if (type !== 'ox:answer' || g.status !== 'open') return;
+    if (type !== 'ox:answer' || g.status !== 'open' || phase !== 'playing' || !p) return;
+    if (g.endsAt && Date.now() >= g.endsAt) return; // 10초 경과 후 잠금
     const ch = payload && payload.choice === 'O' ? 'O' : (payload && payload.choice === 'X' ? 'X' : null);
     if (!ch || g.responses[p.id]) return;
     g.responses[p.id] = ch;
     const t = tallyNow();
-    emitTick({ t: 'ox', O: t.O, X: t.X, answered: t.O + t.X });
+    emitTick({
+      t: 'ox', status: g.status, round: g.round, questionNo: g.questionNo,
+      O: t.O, X: t.X, answered: t.O + t.X,
+      remainingMs: Math.max(0, (g.endsAt || 0) - Date.now()), timeLimitMs: g.timeLimitMs
+    });
+    broadcastHostThrottled(100);
+  };
+
+  g.tick = function (dt) {
+    if (g.status !== 'open') return;
+    g.tickAcc += dt * 1000;
+    if (g.tickAcc < 100) return;
+    g.tickAcc = 0;
+    const t = tallyNow();
+    emitTick({
+      t: 'ox', status: 'open', round: g.round, questionNo: g.questionNo,
+      O: t.O, X: t.X, answered: t.O + t.X,
+      remainingMs: Math.max(0, (g.endsAt || 0) - Date.now()), timeLimitMs: g.timeLimitMs
+    });
   };
 
   g.onResume = function (ms) { if (g.status === 'open' && g.endsAt) g.endsAt += ms; };
 
   g.hostSnapshot = function () {
+    const liveT = g.status === 'open' ? tallyNow() : null;
+    const last = g.history.length ? g.history[g.history.length - 1] : null;
     return {
-      id: 'ox', status: g.status, question: g.question, answer: g.answer,
-      timeLimitMs: g.timeLimitMs, endsAt: g.endsAt, tally: g.tally, correctCount: g.correctCount,
-      answered: Object.keys(g.responses).length, round: g.round, points: g.points, totalPlayers: participants.size
+      id: 'ox', status: g.status,
+      question: g.question, answer: g.answer, explain: g.explain,
+      category: g.category, categoryName: g.categoryName, difficulty: g.difficulty, points: g.points,
+      isCustom: g.isCustom,
+      timeLimitMs: g.timeLimitMs, endsAt: g.endsAt, tally: g.tally, liveTally: liveT,
+      correctCount: g.correctCount, answered: Object.keys(g.responses).length,
+      round: g.round, questionNo: g.questionNo, totalQuestions: g.list.length,
+      idx: g.idx, bankTotal: OX_QUESTIONS.length,
+      history: g.history.slice(-30), results: g.results, lastReveal: last,
+      totalPlayers: participants.size
     };
   };
   g.playSnapshot = function (clientId) {
     const revealed = g.status === 'revealed';
-    const mine = clientId ? g.responses[clientId] : null;
+    const mine = clientId ? (g.responses[clientId] || null) : null;
+    const p = clientId ? participants.get(clientId) : null;
+    const sorted = sortedParticipants();
+    const rank = p ? sorted.findIndex((x) => x.id === p.id) + 1 : null;
+    const liveT = g.status === 'open' ? tallyNow() : null;
     return {
-      id: 'ox', status: g.status, question: g.question, timeLimitMs: g.timeLimitMs, endsAt: g.endsAt,
-      round: g.round, answered: Object.keys(g.responses).length,
-      tally: revealed ? g.tally : null, answer: revealed ? g.answer : null,
+      id: 'ox', status: g.status, question: g.question,
+      category: g.category, categoryName: g.categoryName, difficulty: g.difficulty, points: g.points,
+      isCustom: g.isCustom,
+      timeLimitMs: g.timeLimitMs, endsAt: g.endsAt, round: g.round,
+      questionNo: g.questionNo, totalQuestions: g.list.length,
+      answered: Object.keys(g.responses).length, liveTally: liveT,
+      tally: revealed ? g.tally : null,
+      answer: revealed ? g.answer : null,
+      explain: revealed ? g.explain : null,
       correctCount: revealed ? g.correctCount : 0,
-      meAnswer: mine || null, meCorrect: revealed ? (mine === g.answer) : null
+      meAnswer: mine,
+      meCorrect: revealed ? (mine ? mine === g.answer : null) : null,
+      meAwarded: revealed && mine && mine === g.answer ? g.points : 0,
+      meScore: p ? p.score : null,
+      meRank: rank,
+      totalPlayers: participants.size,
+      historyCount: g.history.length,
+      results: g.results ? g.results.slice(0, 10) : null
     };
   };
   return g;
@@ -1634,6 +1829,18 @@ function applySettings(patch) {
     if (n !== settings.prizeCount) { settings.prizeCount = n; if (settings.game === 'racing') structural = true; }
   }
   if ('danmaku' in patch && typeof patch.danmaku === 'boolean') settings.danmaku = patch.danmaku;
+  if ('oxCategory' in patch && ['all', ...Object.keys(OX_CATEGORIES)].includes(patch.oxCategory) && patch.oxCategory !== settings.oxCategory) {
+    settings.oxCategory = patch.oxCategory;
+    if (settings.game === 'ox') structural = true;
+  }
+  if ('oxDifficulty' in patch && ['all', '하', '중', '상'].includes(patch.oxDifficulty) && patch.oxDifficulty !== settings.oxDifficulty) {
+    settings.oxDifficulty = patch.oxDifficulty;
+    if (settings.game === 'ox') structural = true;
+  }
+  if ('oxShuffle' in patch && typeof patch.oxShuffle === 'boolean' && patch.oxShuffle !== settings.oxShuffle) {
+    settings.oxShuffle = patch.oxShuffle;
+    if (settings.game === 'ox') structural = true;
+  }
 
   if (structural) {
     stopGame();

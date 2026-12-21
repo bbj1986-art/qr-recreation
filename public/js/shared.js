@@ -13,7 +13,7 @@ window.QRR = window.QRR || { stages: {} };
   Q.GAMES = [
     { id: 'rowing', emoji: '🚣', name: '조정 광클 배틀', desc: '관객 광클로 100m 조정 레이스! 빠른 손가락이 이긴다' },
     { id: 'lotto', emoji: '🎲', name: '로또 추첨기', desc: '유리 믹서에서 공이 뽑혀 챔버로 상승! 번호·이름·참여자 추첨' },
-    { id: 'ox', emoji: '⭕', name: 'OX 퀴즈', desc: 'O/X 버튼으로 정답에 도전! 실시간 집계' },
+    { id: 'ox', emoji: '⭕', name: 'OX 퀴즈', desc: '넌센스·역사·상식 30문항! 10초 타이머·누적 점수 OX 퀴즈' },
     { id: 'chosung', emoji: '🔤', name: '초성 퀴즈', desc: '초성을 보고 정답을 입력! 빠른 정답자가 점수를 따간다' },
     { id: 'balloon', emoji: '🎈', name: '풍선 터뜨리기', desc: '화면 가득 풍선을 터치로 터뜨려 점수를 모아라' },
     { id: 'ten', emoji: '🙈', name: '눈감고 10초', desc: '눈을 감고 10초를 세어 멈춰라! 오차가 적을수록 승리' },

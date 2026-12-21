@@ -14,6 +14,7 @@
   let curId = '';
   let connected = false;
   let dmLastSent = 0;
+  let serverOffset = 0;
 
   const local = {
     oxChoice: null, csState: '', csMsg: '', colorChoice: null, tenPhase: '',
@@ -81,7 +82,7 @@
     if (state.phase === 'lobby') return `waiting|${state.settings.teamMode ? 1 : 0}|${state.me.team || 0}`;
     const id = state.settings.game, g = state.game || {};
     let base = `${id}|${state.phase}|${g.status || ''}|${g.round || ''}`;
-    if (id === 'ox') base += `|${local.oxChoice || ''}|${g.meAnswer || ''}|${g.meCorrect}`;
+    if (id === 'ox') base += `|${local.oxChoice || ''}|${g.meAnswer || ''}|${g.meCorrect}|${g.meAwarded || 0}`;
     if (id === 'chosung') base += `|${local.csState}|${g.meCorrect ? 1 : 0}`;
     if (id === 'ten') base += `|${local.tenPhase}|${g.meStarted ? 1 : 0}|${g.meStopped ? 1 : 0}`;
     if (id === 'color') base += `|${local.colorChoice || ''}|${g.meAlive ? 1 : 0}`;
@@ -344,41 +345,149 @@
   }
 
   /* ─────────── ⭕ OX ─────────── */
+  let oxTick = null; // { remainingMs, at, round } — 서버 tick으로 동기화되는 남은 시간
+
+  function serverNowMs() { return Date.now() + serverOffset; }
+  function oxDiffClass(d) { return d === '하' ? 'ha' : d === '상' ? 'sang' : 'jung'; }
+  function oxRemainingMs(g) {
+    if (!g || g.status !== 'open') return 0;
+    if (oxTick && oxTick.round === g.round && Date.now() - oxTick.at < 1200) {
+      return Math.max(0, oxTick.remainingMs - (Date.now() - oxTick.at));
+    }
+    if (g.endsAt) return Math.max(0, g.endsAt - serverNowMs());
+    return 0;
+  }
+
+  function lockOx() {
+    if (curId !== 'ox' || !state || !state.game || state.game.status !== 'open') return;
+    if (refs.oxLocked) return;
+    refs.oxLocked = true;
+    if (refs.oxO) refs.oxO.disabled = true;
+    if (refs.oxX) refs.oxX.disabled = true;
+    if (refs.timer) refs.timer.style.width = '0%';
+    if (refs.timeNum) { refs.timeNum.textContent = '0'; refs.timeNum.classList.add('low'); }
+    if (!local.oxChoice && !(state.game && state.game.meAnswer) && refs.note) {
+      refs.note.textContent = '⏰ 시간 종료! 잠시 후 정답이 공개됩니다…';
+    }
+  }
+
+  function updateOxTimer() {
+    if (curId !== 'ox' || !state || !state.game || !refs.timer) return;
+    const g = state.game;
+    if (g.status !== 'open') return;
+    const left = oxRemainingMs(g);
+    const total = g.timeLimitMs || 10000;
+    const frac = U.clamp(left / total, 0, 1);
+    refs.timer.style.width = (frac * 100) + '%';
+    refs.timer.classList.toggle('low', frac < 0.3);
+    if (refs.timeNum) {
+      refs.timeNum.textContent = String(Math.ceil(left / 1000));
+      refs.timeNum.classList.toggle('low', frac < 0.3);
+    }
+    if (left <= 0) lockOx();
+  }
+
+  function oxBadgesHtml(g) {
+    return `<div class="ox-badges">
+      <span class="ox-tag cat">${esc(g.categoryName || 'OX 퀴즈')}</span>
+      <span class="ox-tag diff d-${oxDiffClass(g.difficulty)}">난이도 ${esc(g.difficulty || '-')}</span>
+      <span class="ox-tag pts">+${g.points || 0}점</span>
+    </div>`;
+  }
+
   function buildOx(g) {
-    const revealed = g.status === 'revealed';
-    if (revealed) {
-      const mine = g.meAnswer;
-      const ok = g.meCorrect === true;
+    const status = g.status;
+    if (status === 'finished') {
+      const first = me && me.rank === 1;
       $('playMain').innerHTML = `<div class="screen">
-        <div class="result-card ${mine ? (ok ? 'good' : 'bad') : 'neutral'}">
-          <div class="rc-emoji">${mine ? (ok ? '🎉' : '😅') : '🤔'}</div>
-          <div class="rc-title">${mine ? (ok ? '정답!' : '아쉬워요!') : '응답하지 않았어요'}</div>
-          <div class="rc-sub">정답은 <b>${esc(g.answer || '')}</b>${mine ? ` · 내 선택: ${esc(mine)}` : ''}</div>
+        <div class="result-card ${first ? 'good' : 'neutral'}">
+          <div class="rc-emoji">${first ? '🏆' : '🏁'}</div>
+          <div class="rc-title">OX 퀴즈 종료!</div>
+          <div class="rc-sub">${me ? `내 순위 <b>${me.rank}위</b> / ${state.joinedCount}명 · 누적 <b>${me.score}점</b>` : '수고하셨습니다!'}</div>
+        </div>
+        <div class="card" style="text-align:left"><div class="section-label">🏆 최종 순위 TOP 5</div><div class="top-list">${topScoresHtml(state.topScores)}</div></div>
+        <div class="muted">호스트가 새 게임을 시작하면 다시 참여할 수 있어요</div>
+      </div>`;
+      return;
+    }
+    if (status === 'revealed') {
+      const mine = g.meAnswer || local.oxChoice || null;
+      const ok = g.meCorrect === true;
+      const ans = g.answer || '';
+      $('playMain').innerHTML = `<div class="screen">
+        ${oxBadgesHtml(g)}
+        <div class="ox-result-card ${mine ? (ok ? 'good' : 'bad') : 'neutral'}">
+          <div class="ox-ans-symbol">${ans === 'O' ? '⭕' : '❌'}</div>
+          <div class="ox-ans-title">정답은 <b>${esc(ans)}</b>!</div>
+          <div class="ox-ans-sub">${mine ? (ok ? `🎉 정답! +${g.points || 0}점 획득` : `😅 아쉬워요 · 내 선택: ${esc(mine)}`) : '⏱ 응답하지 않았어요'}</div>
+        </div>
+        <div class="ox-explain">
+          <div class="ox-explain-label">💡 해설</div>
+          <div class="ox-explain-text">${esc(g.explain || '해설이 없습니다.')}</div>
         </div>
         <div class="tally-row">
           <div class="tally-box o">O <b>${g.tally ? g.tally.O : 0}명</b></div>
           <div class="tally-box x">X <b>${g.tally ? g.tally.X : 0}명</b></div>
         </div>
-        <div class="muted">다음 문제를 기다려 주세요…</div>
+        <div class="ox-score-line" id="oxScoreLine">${me ? `내 누적 <b>${me.score}점</b> · 현재 <b>${me.rank}위</b> / ${state.joinedCount}명` : ''}</div>
+        <div class="card" style="text-align:left"><div class="section-label">🏆 실시간 순위 TOP 5</div><div class="top-list">${topScoresHtml(state.topScores)}</div></div>
+        <div class="muted">호스트가 [⏭ 다음 문제]를 누르면 자동으로 넘어갑니다…</div>
       </div>`;
       return;
     }
-    const choice = local.oxChoice || null;
-    const picked = choice || g.meAnswer;
+    if (status === 'ready') {
+      $('playMain').innerHTML = `<div class="screen">
+        <div class="big-emoji">⭕❌</div>
+        <div class="title">⭕ OX 퀴즈</div>
+        <div class="subtitle">총 ${g.totalQuestions || 30}문항 준비 완료!<br>호스트가 첫 문제를 시작하면 여기에 문제가 나타납니다.</div>
+        <div class="card" style="text-align:left">
+          <div class="section-label">📌 규칙</div>
+          <div class="ox-rules">
+            <div>⏱ 문제당 <b>10초</b> 제한시간</div>
+            <div>💯 난이도별 배점 <b>하 1점 · 중 2점 · 상 3점</b></div>
+            <div>📈 점수는 <b>누적</b>되어 순위에 반영 · 탈락 없음</div>
+            <div>🙋 중간에 입장해도 바로 참여 가능!</div>
+          </div>
+        </div>
+        ${me ? `<div class="muted">내 누적 ${me.score}점 · 현재 ${me.rank}위 / ${state.joinedCount}명</div>` : ''}
+      </div>`;
+      return;
+    }
+    // status === 'open' (진행 중)
+    const picked = local.oxChoice || g.meAnswer || null;
+    const locked = !!picked;
     $('playMain').innerHTML = `<div class="screen">
-      <div class="title">⭕ OX 퀴즈</div>
-      <div class="ox-question" id="oxQ">${g.status === 'open' ? esc(g.question || '') : '곧 문제가 출제됩니다…'}</div>
-      <div class="timer-line"><div class="timer-fill" id="oxTimer"></div></div>
-      <div class="ox-buttons">
-        <button type="button" class="ox-btn o ${picked === 'O' ? 'picked' : ''} ${picked && picked !== 'O' ? 'dim' : ''}" id="oxO" ${picked ? 'disabled' : ''}>⭕<small>O</small></button>
-        <button type="button" class="ox-btn x ${picked === 'X' ? 'picked' : ''} ${picked && picked !== 'X' ? 'dim' : ''}" id="oxX" ${picked ? 'disabled' : ''}>❌<small>X</small></button>
+      ${oxBadgesHtml(g)}
+      <div class="ox-meta-line">
+        <span class="ox-qno">${g.isCustom ? '직접 출제' : `문제 ${g.questionNo || g.round} / ${g.totalQuestions || 30}`}</span>
+        <span class="muted">${me ? `내 누적 ${me.score}점 · ${me.rank}위` : ''}</span>
       </div>
-      <div class="muted" id="oxNote">${picked ? `✅ ${picked}를 선택했습니다! 정답을 기다리는 중…` : 'O 또는 X를 누르세요!'}</div>
+      <div class="ox-question" id="oxQ">${esc(g.question || '곧 문제가 출제됩니다…')}</div>
+      <div class="ox-timer-wrap">
+        <div class="ox-timer-num" id="oxTimeNum">10</div>
+        <div class="timer-line"><div class="timer-fill" id="oxTimer"></div></div>
+      </div>
+      <div class="ox-buttons">
+        <button type="button" class="ox-btn o ${picked === 'O' ? 'picked' : ''} ${picked && picked !== 'O' ? 'dim' : ''}" id="oxO" ${locked ? 'disabled' : ''}>⭕<small>O</small></button>
+        <button type="button" class="ox-btn x ${picked === 'X' ? 'picked' : ''} ${picked && picked !== 'X' ? 'dim' : ''}" id="oxX" ${locked ? 'disabled' : ''}>❌<small>X</small></button>
+      </div>
+      <div class="muted" id="oxNote">${picked ? `✅ ${picked}를 선택했습니다! 정답을 기다리는 중…` : 'O 또는 X를 누르세요! (10초 안에)'}</div>
+      <div class="muted ox-live" id="oxLive">응답 ${g.liveTally ? (g.liveTally.O + g.liveTally.X) : (g.answered || 0)}명${g.liveTally ? ` · O ${g.liveTally.O} / X ${g.liveTally.X}` : ''}</div>
     </div>`;
-    refs.timer = $('oxTimer'); refs.note = $('oxNote');
-    const choose = (c) => { if (local.oxChoice) return; local.oxChoice = c; emitAction('ox:answer', { choice: c }); vibrate(10); Q.sfx.tap(); render(); };
-    if ($('oxO')) $('oxO').onclick = () => choose('O');
-    if ($('oxX')) $('oxX').onclick = () => choose('X');
+    refs.timer = $('oxTimer'); refs.timeNum = $('oxTimeNum'); refs.note = $('oxNote'); refs.live = $('oxLive');
+    refs.oxO = $('oxO'); refs.oxX = $('oxX'); refs.oxLocked = false;
+    const choose = (c) => {
+      if (!state || !state.game || state.game.status !== 'open') return;
+      if (local.oxChoice || state.game.meAnswer) return;
+      if (oxRemainingMs(state.game) <= 0) { lockOx(); return; }
+      local.oxChoice = c;
+      emitAction('ox:answer', { choice: c });
+      vibrate(10); Q.sfx.tap();
+      render();
+    };
+    if (refs.oxO) refs.oxO.onclick = () => choose('O');
+    if (refs.oxX) refs.oxX.onclick = () => choose('X');
+    if (oxRemainingMs(g) <= 0) lockOx(); else updateOxTimer();
   }
 
   /* ─────────── 🔤 CHOSUNG ─────────── */
@@ -768,12 +877,7 @@
     if (curId === 'balloon') updateBalloon(g);
     if (curId === 'racing') updateRacing(g);
     if (curId === 'dog') updateDog(g);
-    if (curId === 'ox') {
-      if (refs.timer && g.status === 'open') {
-        const left = Math.max(0, g.endsAt - Date.now());
-        refs.timer.style.width = (U.clamp(left / g.timeLimitMs, 0, 1) * 100) + '%';
-      }
-    }
+    if (curId === 'ox') updateOxTimer();
   }
 
   function updatePersistent() {
@@ -821,8 +925,12 @@
       tenCounts.counting = frame.counting || 0; tenCounts.stopped = frame.stopped || 0;
       if (!tenCounts.total) tenCounts.total = (state.game && state.game.totalPlayers) || 0;
       updateTenCounts();
-    } else if (frame.t === 'ox' && curId === 'ox' && refs.note && state.game && state.game.status === 'open' && !local.oxChoice) {
-      refs.note.textContent = `응답 ${frame.answered || 0}명 · O ${frame.O || 0} / X ${frame.X || 0}`;
+    } else if (frame.t === 'ox' && curId === 'ox' && state.game && state.game.status === 'open') {
+      if (frame.status === 'open' && frame.remainingMs != null) oxTick = { remainingMs: frame.remainingMs, at: Date.now(), round: frame.round };
+      if (frame.status === 'open' && frame.O != null) {
+        if (refs.live) refs.live.textContent = `응답 ${frame.answered || 0}명 · O ${frame.O || 0} / X ${frame.X || 0}`;
+      }
+      updateOxTimer();
     } else if (frame.t === 'color' && curId === 'color' && state.game && state.game.status === 'round' && !local.colorChoice) {
       const n = document.getElementById('clNote'); if (n) n.textContent = `응답 ${frame.answered || 0}명 · 색깔 버튼을 누르세요!`;
     }
@@ -832,8 +940,9 @@
   function onEvent(name, data) {
     if (!data && name !== 'paused') data = {};
     switch (name) {
-      case 'ox:ask': local.oxChoice = null; Q.sfx.tick(); break;
+      case 'ox:ask': local.oxChoice = null; oxTick = null; Q.sfx.tick(); break;
       case 'ox:reveal': if (data.correctCount > 0) Q.sfx.correct(); else Q.sfx.wrong(); break;
+      case 'ox:finish': Q.sfx.win(); break;
       case 'chosung:ask': local.csState = ''; local.csMsg = ''; local.csRank = null; Q.sfx.tick(); break;
       case 'chosung:correct':
         if (me && data.id === me.id) { local.csState = 'correct'; local.csRank = data.rank; Q.sfx.correct(); vibrate([30, 40, 30]); }
@@ -900,9 +1009,10 @@
     requestAnimationFrame(loop);
     if (!state || !state.game) return;
     const g = state.game;
-    if (refs.timer) {
+    if (curId === 'ox') updateOxTimer();
+    if (refs.timer && curId !== 'ox') {
       let frac = -1;
-      if ((curId === 'ox' || curId === 'chosung') && g.status === 'open' && g.endsAt) frac = (g.endsAt - Date.now()) / g.timeLimitMs;
+      if (curId === 'chosung' && g.status === 'open' && g.endsAt) frac = (g.endsAt - Date.now()) / g.timeLimitMs;
       else if (curId === 'color' && g.status === 'round' && g.deadline) frac = (g.deadline - Date.now()) / g.winMs;
       else if (curId === 'dog' && g.status === 'calling' && g.endsAt) frac = (g.endsAt - Date.now()) / (g.windowMs || 6000);
       if (frac >= 0) {
@@ -922,6 +1032,7 @@
   socket.on('disconnect', () => { connected = false; if (state) updatePersistent(); });
   socket.on('state', (s) => {
     const prevGame = state && state.settings ? state.settings.game + '|' + state.phase : '';
+    serverOffset = (s.serverNow || Date.now()) - Date.now();
     state = s; me = s.me;
     // reset locals on phase/game change
     const nowKey = s.settings.game + '|' + s.phase;

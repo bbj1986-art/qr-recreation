@@ -301,44 +301,83 @@ input, select, textarea { font-family: inherit; }
 /* ═══════════ Stage: OX 퀴즈 ═══════════ */
 .ox-stage {
   position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
-  padding: 2.2em 3em 2em; overflow: hidden;
+  padding: 1.5em 1.8em 1.4em; overflow: hidden;
   background: radial-gradient(circle at 50% 0%, #1e3a8a 0%, #0b1120 72%);
 }
-.ox-bg-word { position: absolute; font-size: 32em; font-weight: 900; line-height: 1; opacity: .07; pointer-events: none; }
+.ox-bg-word { position: absolute; font-size: 30em; font-weight: 900; line-height: 1; opacity: .06; pointer-events: none; }
 .ox-bw-o { left: -1.5em; top: 1.5em; color: #60a5fa; }
 .ox-bw-x { right: -1em; bottom: -4em; color: #f87171; }
-.ox-head { width: 100%; display: flex; align-items: center; gap: 1.2em; z-index: 1; }
-.ox-round { font-size: 1.5em; font-weight: 900; color: #93c5fd; background: rgba(15, 23, 42, .7); padding: .3em .9em; border-radius: 999px; border: 1px solid #1d4ed8; white-space: nowrap; }
-.ox-timer { flex: 1 1 auto; height: .9em; background: rgba(15, 23, 42, .85); border-radius: 999px; overflow: hidden; border: 1px solid #334155; }
+.ox-main { position: relative; z-index: 1; flex: 1 1 auto; min-height: 0; width: 100%; display: flex; gap: 1.2em; }
+.ox-left { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: center; }
+.ox-head { width: 100%; display: flex; align-items: center; gap: .6em; }
+.ox-round { font-size: 1.4em; font-weight: 900; color: #93c5fd; background: rgba(15, 23, 42, .78); padding: .28em .8em; border-radius: 999px; border: 1px solid #1d4ed8; white-space: nowrap; }
+.ox-chips { display: flex; align-items: center; gap: .4em; }
+.ox-chip { font-size: 1.08em; font-weight: 900; padding: .3em .72em; border-radius: 999px; white-space: nowrap; border: 1px solid transparent; }
+.ox-chip.cat { color: #fde68a; background: rgba(180, 83, 9, .32); border-color: #b45309; }
+.ox-chip.diff { color: #c4b5fd; background: rgba(124, 58, 237, .3); border-color: #7c3aed; }
+.ox-chip.diff.d-ha { color: #86efac; background: rgba(22, 163, 74, .28); border-color: #16a34a; }
+.ox-chip.diff.d-jung { color: #fde68a; background: rgba(202, 138, 4, .28); border-color: #ca8a04; }
+.ox-chip.diff.d-sang { color: #fca5a5; background: rgba(220, 38, 38, .28); border-color: #dc2626; }
+.ox-chip.pts { color: #86efac; background: rgba(22, 163, 74, .26); border-color: #16a34a; }
+.ox-timer { flex: 1 1 auto; min-width: 4em; height: .95em; background: rgba(15, 23, 42, .9); border-radius: 999px; overflow: hidden; border: 1px solid #334155; }
 .ox-timer-bar { height: 100%; width: 100%; background: linear-gradient(90deg, #22c55e, #a3e635); border-radius: 999px; transition: width .1s linear; }
 .ox-timer-bar.low { background: linear-gradient(90deg, #ef4444, #f97316); }
-.ox-question { font-size: 2.5em; font-weight: 900; text-align: center; margin: 1em 0 .7em; line-height: 1.3; max-width: 95%; z-index: 1; text-shadow: 0 .08em 0 rgba(0, 0, 0, .45); word-break: keep-all; }
-.ox-choices { display: flex; gap: 2em; width: 100%; flex: 1 1 auto; align-items: stretch; min-height: 0; z-index: 1; }
+.ox-tnum { font-size: 1.9em; font-weight: 900; color: #fde047; min-width: 1.5em; text-align: center; line-height: 1; font-variant-numeric: tabular-nums; }
+.ox-tnum.low { color: #f87171; }
+.ox-question { font-size: 2.25em; font-weight: 900; text-align: center; margin: .55em 0 .45em; line-height: 1.3; max-width: 96%; text-shadow: 0 .08em 0 rgba(0, 0, 0, .45); word-break: keep-all; }
+.ox-answer-banner {
+  font-size: 1.55em; font-weight: 900; color: #fef08a; background: rgba(180, 83, 9, .38);
+  border: .12em solid #facc15; padding: .22em 1em; border-radius: 999px; margin-bottom: .4em;
+  animation: oxBannerIn .35s cubic-bezier(.2, 1.6, .4, 1) both; white-space: nowrap;
+}
+.ox-answer-banner b { color: #fff; font-size: 1.18em; }
+.ox-answer-banner .ox-pts-note { font-size: .72em; color: #fde68a; font-weight: 800; margin-left: .4em; }
+@keyframes oxBannerIn { from { transform: scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
+.ox-choices { display: flex; gap: 1.4em; width: 100%; flex: 1 1 auto; align-items: stretch; min-height: 0; }
 .ox-choice {
-  flex: 1 1 0; border-radius: 1.2em; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: .35em; border: .25em solid transparent; transition: all .3s ease; padding: .5em;
+  flex: 1 1 0; border-radius: 1.1em; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: .3em; border: .22em solid transparent; transition: all .3s ease; padding: .4em;
 }
 .ox-choice.ox-o { background: linear-gradient(160deg, rgba(37, 99, 235, .38), rgba(29, 78, 216, .14)); border-color: #3b82f6; }
 .ox-choice.ox-x { background: linear-gradient(160deg, rgba(220, 38, 38, .38), rgba(153, 27, 27, .14)); border-color: #ef4444; }
-.ox-symbol { font-size: 5em; line-height: 1; filter: drop-shadow(0 .1em .2em rgba(0, 0, 0, .4)); }
-.ox-letter { font-size: 3em; font-weight: 900; line-height: 1; }
+.ox-symbol { font-size: 4em; line-height: 1; filter: drop-shadow(0 .1em .2em rgba(0, 0, 0, .4)); }
+.ox-letter { font-size: 2.5em; font-weight: 900; line-height: 1; }
 .ox-choice.ox-o .ox-letter { color: #93c5fd; }
 .ox-choice.ox-x .ox-letter { color: #fca5a5; }
-.ox-bar { width: 82%; height: 1.3em; background: rgba(2, 6, 23, .65); border-radius: 999px; overflow: hidden; border: 1px solid rgba(255, 255, 255, .15); }
+.ox-bar { width: 82%; height: 1.15em; background: rgba(2, 6, 23, .65); border-radius: 999px; overflow: hidden; border: 1px solid rgba(255, 255, 255, .15); }
 .ox-fill { height: 100%; width: 0%; border-radius: 999px; transition: width .25s ease; }
 .ox-o .ox-fill { background: linear-gradient(90deg, #60a5fa, #2563eb); }
 .ox-x .ox-fill { background: linear-gradient(90deg, #f87171, #dc2626); }
-.ox-count { font-size: 1.7em; font-weight: 900; }
+.ox-count { font-size: 1.45em; font-weight: 900; }
 .ox-choice.correct { border-color: #facc15; box-shadow: 0 0 0 .2em rgba(250, 204, 21, .4), 0 0 2.5em rgba(250, 204, 21, .55); transform: scale(1.03); }
 .ox-choice.wrong { opacity: .32; filter: grayscale(.65); transform: scale(.96); }
-.ox-badge {
-  position: absolute; top: 38%; left: 50%; transform: translate(-50%, -50%) scale(.4) rotate(-6deg);
-  font-size: 4.6em; font-weight: 900; color: #fde047; white-space: nowrap; pointer-events: none;
-  -webkit-text-stroke: .06em #7c2d12; text-shadow: 0 .08em 0 #7c2d12, 0 0 .6em rgba(0, 0, 0, .6);
-  opacity: 0; transition: all .35s cubic-bezier(.2, 1.6, .4, 1);
+.ox-explain {
+  width: 100%; margin-top: .6em; background: rgba(15, 23, 42, .88); border: 1px solid #475569;
+  border-left: .35em solid #facc15; border-radius: .8em; padding: .55em .9em;
+  display: flex; gap: .7em; align-items: flex-start; text-align: left; animation: oxBannerIn .35s ease both;
 }
-.ox-badge.show { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(-6deg); }
-.ox-badge.hide { display: none; }
+.ox-explain-label { font-size: 1.3em; font-weight: 900; color: #fde047; white-space: nowrap; }
+.ox-explain-text { font-size: 1.35em; font-weight: 700; color: #e2e8f0; line-height: 1.35; word-break: keep-all; }
+.ox-rank {
+  flex: 0 0 25%; min-width: 14.5em; display: flex; flex-direction: column; min-height: 0;
+  background: rgba(15, 23, 42, .74); border: 1px solid #1e3a8a; border-radius: 1em; padding: .75em .8em;
+}
+.ox-rank-title { font-size: 1.25em; font-weight: 900; color: #93c5fd; text-align: center; margin-bottom: .5em; white-space: nowrap; }
+.ox-rank-list { flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: .3em; }
+.ox-rank-empty { color: #64748b; font-size: 1.05em; font-weight: 700; text-align: center; padding: 1em 0; }
+.ox-rank-row { display: flex; align-items: center; gap: .4em; font-size: 1.12em; font-weight: 800; padding: .3em .5em; border-radius: .5em; background: rgba(30, 41, 59, .65); }
+.ox-rank-row.first { background: rgba(250, 204, 21, .18); border: 1px solid rgba(250, 204, 21, .55); }
+.ox-rank-row small { color: #94a3b8; font-weight: 700; }
+.rr-rank { width: 1.5em; text-align: center; flex: 0 0 1.5em; }
+.rr-dot { width: .55em; height: .55em; border-radius: 50%; flex: 0 0 .55em; }
+.rr-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rr-pts { color: #fde047; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ox-rank-btn {
+  margin-top: .55em; padding: .55em .5em; border-radius: .7em; border: .12em solid #6d5dfc;
+  background: linear-gradient(135deg, #7c5cff, #4f46e5); color: #fff; font-weight: 900; font-size: 1.05em; cursor: pointer;
+  pointer-events: auto;
+}
+.ox-rank-btn:hover { filter: brightness(1.12); }
 
 /* ═══════════ Stage: 초성 퀴즈 ═══════════ */
 .cs-stage {

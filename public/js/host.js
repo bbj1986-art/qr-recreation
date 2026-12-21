@@ -12,7 +12,6 @@
   let oxTally = { O: 0, X: 0, answered: 0 };
   let colorAnsweredLive = 0;
   let snowAliveLive = null;
-  let oxSampleCursor = Math.floor(Math.random() * 997);
   let csSampleCursor = Math.floor(Math.random() * 991);
   let csFeed = [];
   let csFeedRound = -1;
@@ -20,33 +19,6 @@
   const els = {};
 
   /* ─────────── Sample question banks ─────────── */
-  const OX_SAMPLES = [
-    { q: '대한민국의 수도는 서울이다.', a: 'O' },
-    { q: '지구는 태양 주위를 돈다.', a: 'O' },
-    { q: '펭귄은 날 수 있는 새이다.', a: 'X' },
-    { q: '1년은 12개월이다.', a: 'O' },
-    { q: '물은 1기압에서 섭씨 100도에 끓는다.', a: 'O' },
-    { q: '거미는 곤충이다.', a: 'X' },
-    { q: '태양은 지구보다 작다.', a: 'X' },
-    { q: '대한민국의 국화는 무궁화이다.', a: 'O' },
-    { q: '코끼리는 세계에서 가장 큰 육상 동물이다.', a: 'O' },
-    { q: '빛은 소리보다 느리게 이동한다.', a: 'X' },
-    { q: '설탕은 물에 녹는다.', a: 'O' },
-    { q: '북극곰은 남극에 산다.', a: 'X' },
-    { q: '추석은 음력 8월 15일이다.', a: 'O' },
-    { q: '인체에서 가장 큰 기관은 피부이다.', a: 'O' },
-    { q: '축구는 한 팀에 11명이 뛴다.', a: 'O' },
-    { q: '금은 자석에 잘 붙는다.', a: 'X' },
-    { q: '바다는 지구 표면의 약 70%를 차지한다.', a: 'O' },
-    { q: '소는 알을 낳는다.', a: 'X' },
-    { q: '세종대왕은 한글을 만들었다.', a: 'O' },
-    { q: '하계 올림픽은 4년에 한 번 열린다.', a: 'O' },
-    { q: '박쥐는 새이다.', a: 'X' },
-    { q: '1주일은 7일이다.', a: 'O' },
-    { q: '에베레스트산은 세계에서 가장 높은 산이다.', a: 'O' },
-    { q: '낙타는 등에 혹이 없다.', a: 'X' }
-  ];
-
   const CHOSUNG_SAMPLES = [
     { chosung: 'ㄷㅎㅁㄱ', hint: '우리나라의 정식 명칭', answers: '대한민국' },
     { chosung: 'ㅍㅇㄴ', hint: '건반이 있는 악기', answers: '피아노' },
@@ -314,57 +286,120 @@
     ox: {
       build() {
         return `
-          <div class="gc-grid2">
-            <div><span class="gc-label">정답</span>
-              <div class="gc-radio" id="oxAnswerRadio">
-                <button type="button" data-ans="O" class="ox-o active">⭕ O</button>
-                <button type="button" data-ans="X" class="ox-x">❌ X</button>
-              </div>
-            </div>
-            <label><span class="gc-label">제한 시간(초) <em>비우면 자동</em></span><input class="gc-input" id="oxTime" type="number" min="3" max="120" placeholder="자동"></label>
+          <div class="gc-grid3">
+            <label><span class="gc-label">카테고리</span>
+              <select class="gc-select" id="oxCategory">
+                <option value="all">전체 (30문항)</option>
+                <option value="nonsense">넌센스 (10)</option>
+                <option value="history">역사 (10)</option>
+                <option value="general">상식 (10)</option>
+              </select>
+            </label>
+            <label><span class="gc-label">난이도 <em>하1·중2·상3점</em></span>
+              <select class="gc-select" id="oxDifficulty">
+                <option value="all">전체</option>
+                <option value="하">하 (1점)</option>
+                <option value="중">중 (2점)</option>
+                <option value="상">상 (3점)</option>
+              </select>
+            </label>
+            <label><span class="gc-label">순서</span>
+              <select class="gc-select" id="oxShuffle">
+                <option value="0">기본 순서</option>
+                <option value="1">🔀 섞기</option>
+              </select>
+            </label>
           </div>
-          <label style="display:block"><span class="gc-label">문제</span><textarea class="gc-textarea" id="oxQuestion" rows="2" placeholder="예: 대한민국의 수도는 서울이다."></textarea></label>
-          <div class="gc-row" style="margin-top:8px">
-            <button class="btn primary" data-act="ask">📢 문제 출제</button>
-            <button class="btn" data-act="reveal">✅ 정답 공개</button>
-            <button class="btn" data-act="sample">🎲 예시</button>
+          <div class="gc-row" style="margin-top:8px;flex-wrap:wrap">
+            <button class="btn green" data-act="start">▶ 문제 시작</button>
+            <button class="btn amber" data-act="reveal">📢 정답 공개</button>
+            <button class="btn primary" data-act="next">⏭ 다음 문제</button>
             <button class="btn danger" data-act="reset">초기화</button>
           </div>
-          <div class="gc-status" id="gcStatus"></div>`;
+          <div class="gc-status" id="gcStatus"></div>
+          <details class="ox-custom" style="margin-top:8px">
+            <summary class="gc-label" style="cursor:pointer">✏️ 직접 문제 출제 (선택)</summary>
+            <label style="display:block;margin-top:6px"><span class="gc-label">문제</span><textarea class="gc-textarea" id="oxQuestion" rows="2" placeholder="예: 대한민국의 수도는 서울이다."></textarea></label>
+            <div class="gc-grid2" style="margin-top:6px">
+              <div><span class="gc-label">정답</span>
+                <div class="gc-radio" id="oxAnswerRadio">
+                  <button type="button" data-ans="O" class="ox-o active">⭕ O</button>
+                  <button type="button" data-ans="X" class="ox-x">❌ X</button>
+                </div>
+              </div>
+              <label><span class="gc-label">난이도(배점)</span>
+                <select class="gc-select" id="oxCustomDiff">
+                  <option value="하">하 (1점)</option>
+                  <option value="중" selected>중 (2점)</option>
+                  <option value="상">상 (3점)</option>
+                </select>
+              </label>
+            </div>
+            <label style="display:block;margin-top:6px"><span class="gc-label">해설</span><input class="gc-input" id="oxExplain" placeholder="간단한 정답 설명"></label>
+            <div class="gc-row" style="margin-top:6px"><button class="btn" data-act="custom">📤 직접 출제 시작</button></div>
+          </details>`;
       },
       bind(root) {
+        const cat = root.querySelector('#oxCategory');
+        const diff = root.querySelector('#oxDifficulty');
+        const shuf = root.querySelector('#oxShuffle');
+        if (cat) cat.onchange = () => socket.emit('host:settings', { oxCategory: cat.value });
+        if (diff) diff.onchange = () => socket.emit('host:settings', { oxDifficulty: diff.value });
+        if (shuf) shuf.onchange = () => socket.emit('host:settings', { oxShuffle: shuf.value === '1' });
+        root.querySelector('[data-act="start"]').onclick = () => hostApi.send('ox:start', {});
+        root.querySelector('[data-act="reveal"]').onclick = () => hostApi.send('ox:reveal', {});
+        root.querySelector('[data-act="next"]').onclick = () => hostApi.send('ox:next', {});
+        root.querySelector('[data-act="reset"]').onclick = () => hostApi.send('ox:reset', {});
         let ans = 'O';
         const radio = root.querySelector('#oxAnswerRadio');
-        radio.querySelectorAll('button').forEach((b) => {
-          b.onclick = () => {
-            ans = b.dataset.ans;
-            radio.querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
-          };
-        });
-        root.querySelector('[data-act="ask"]').onclick = () => {
-          const timeVal = parseInt($('oxTime').value, 10);
-          hostApi.send('ox:ask', { question: $('oxQuestion').value, answer: ans, timeLimitSec: isFinite(timeVal) ? timeVal : 0 });
-        };
-        root.querySelector('[data-act="reveal"]').onclick = () => hostApi.send('ox:reveal', {});
-        root.querySelector('[data-act="reset"]').onclick = () => hostApi.send('ox:reset', {});
-        root.querySelector('[data-act="sample"]').onclick = () => {
-          const s = OX_SAMPLES[oxSampleCursor++ % OX_SAMPLES.length];
-          $('oxQuestion').value = s.q;
-          ans = s.a;
-          radio.querySelectorAll('button').forEach((x) => x.classList.toggle('active', x.dataset.ans === s.a));
-          $('oxTime').value = '';
+        if (radio) {
+          radio.querySelectorAll('button').forEach((b) => {
+            b.onclick = () => {
+              ans = b.dataset.ans;
+              radio.querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
+            };
+          });
+        }
+        root.querySelector('[data-act="custom"]').onclick = () => {
+          const qEl = root.querySelector('#oxQuestion');
+          const dEl = root.querySelector('#oxCustomDiff');
+          const eEl = root.querySelector('#oxExplain');
+          hostApi.send('ox:ask', {
+            question: qEl ? qEl.value : '',
+            answer: ans,
+            difficulty: dEl ? dEl.value : '중',
+            explain: eEl ? eEl.value : ''
+          });
         };
       },
       update(root, g) {
+        const st = state && state.settings ? state.settings : null;
+        const cat = root.querySelector('#oxCategory');
+        if (cat && st && document.activeElement !== cat) cat.value = st.oxCategory || 'all';
+        const diff = root.querySelector('#oxDifficulty');
+        if (diff && st && document.activeElement !== diff) diff.value = st.oxDifficulty || 'all';
+        const shuf = root.querySelector('#oxShuffle');
+        if (shuf && st && document.activeElement !== shuf) shuf.value = st.oxShuffle ? '1' : '0';
+        const bStart = root.querySelector('[data-act="start"]');
+        const bReveal = root.querySelector('[data-act="reveal"]');
+        const bNext = root.querySelector('[data-act="next"]');
+        if (bStart) bStart.disabled = g.status !== 'ready';
+        if (bReveal) bReveal.disabled = g.status !== 'open';
+        if (bNext) bNext.disabled = g.status === 'finished';
         const s = root.querySelector('#gcStatus');
         let txt;
+        const badge = `[${g.categoryName || '-'} · ${g.difficulty || '-'} · ${g.points || 0}점]`;
         if (g.status === 'open') {
           const live = oxTally.answered || g.answered || 0;
-          txt = `⏳ 출제 중 (${g.round}번 문제) · 응답 ${live}명 (O ${oxTally.O} / X ${oxTally.X}) · 남은 시간 ${remainSec(g.endsAt)}초 / 제한 ${g.timeLimitMs / 1000}초 · 정답 +${g.points}점`;
+          txt = `⏳ ${g.isCustom ? '직접 출제' : `${g.questionNo} / ${g.totalQuestions}번 문제`} ${badge} · 응답 ${live}명 (O ${oxTally.O} / X ${oxTally.X}) · 남은 시간 ${remainSec(g.endsAt)}초 / ${g.timeLimitMs / 1000}초`;
         } else if (g.status === 'revealed') {
-          txt = `✅ 정답은 ${g.answer}! · O ${g.tally ? g.tally.O : 0}명 / X ${g.tally ? g.tally.X : 0}명 · 정답 ${g.correctCount}명 (+${g.points}점)`;
+          const t = g.tally || { O: 0, X: 0 };
+          txt = `✅ 정답은 ${g.answer}! ${badge} · O ${t.O}명 / X ${t.X}명 · 정답 ${g.correctCount}명 (+${g.points}점) · 해설: ${g.explain || '—'} · [⏭ 다음 문제]를 누르세요.`;
+        } else if (g.status === 'finished') {
+          const top = state && state.participants && state.participants[0];
+          txt = `🏁 퀴즈 종료! ${g.history ? g.history.length : 0}문제 완료 · 1위 ${top ? `${top.nickname} (${top.score}점)` : '—'}`;
         } else {
-          txt = `문제를 입력하고 [📢 문제 출제]를 누르세요. (참가자 ${state.participants.length}명 · 난이도별 제한시간: 쉬움 15초 / 보통 10초 / 어려움 7초)`;
+          txt = `준비 완료 — ${g.totalQuestions}문항 선택됨 (전체 ${g.bankTotal}문항) · 카테고리/난이도/순서를 고른 뒤 [▶ 문제 시작]을 누르세요. 문제당 10초 · 하 1점 / 중 2점 / 상 3점.`;
         }
         if (s) s.textContent = txt;
       }
@@ -703,7 +738,7 @@
       if (ev.name === 'chosung:correct') csFeed.push({ type: 'correct', ...ev.data });
       if (ev.name === 'chosung:wrong') csFeed.push({ type: 'wrong', ...ev.data });
       if (ev.name === 'chosung:ask') { csFeed = []; csFeedRound = ev.data.round; }
-      if (ev.name === 'ox:reveal' || ev.name === 'ox:ask' || ev.name === 'ten:result' || ev.name === 'dog:winner') refreshControls();
+      if (ev.name === 'ox:reveal' || ev.name === 'ox:ask' || ev.name === 'ox:finish' || ev.name === 'ten:result' || ev.name === 'dog:winner') refreshControls();
       if (stage && stage.event) { try { stage.event(ev.name, ev.data); } catch (e) { console.error('event err', e); } }
     });
     socket.on('danmaku', (item) => spawnDanmaku(item));

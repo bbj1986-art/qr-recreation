@@ -162,6 +162,36 @@ button { cursor: pointer; }
 .tally-box.o { border-color: #3b82f6; } .tally-box.x { border-color: #ef4444; }
 .tally-box b { font-size: 22px; display: block; }
 
+/* OX — 배지·타이머·정답/해설 */
+.ox-badges { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
+.ox-tag { font-size: 13px; font-weight: 900; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: #e2e8f0; }
+.ox-tag.cat { color: #fde68a; border-color: #b45309; background: rgba(180, 83, 9, .28); }
+.ox-tag.diff.d-ha { color: #86efac; border-color: #16a34a; background: rgba(22, 163, 74, .22); }
+.ox-tag.diff.d-jung { color: #fde68a; border-color: #ca8a04; background: rgba(202, 138, 4, .22); }
+.ox-tag.diff.d-sang { color: #fca5a5; border-color: #dc2626; background: rgba(220, 38, 38, .22); }
+.ox-tag.pts { color: #86efac; border-color: #16a34a; background: rgba(22, 163, 74, .22); }
+.ox-meta-line { width: 100%; display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 800; color: var(--muted); padding: 0 2px; }
+.ox-qno { color: #93c5fd; }
+.ox-timer-wrap { width: 100%; display: flex; align-items: center; gap: 10px; }
+.ox-timer-num { font-size: 34px; font-weight: 900; color: #fde047; min-width: 54px; text-align: center; font-variant-numeric: tabular-nums; line-height: 1; }
+.ox-timer-num.low { color: #f87171; }
+.ox-result-card { width: 100%; border-radius: 20px; padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 4px; animation: resPop .4s cubic-bezier(.2, 1.6, .4, 1) both; }
+.ox-result-card.good { background: linear-gradient(160deg, rgba(22, 163, 74, .45), rgba(21, 128, 61, .15)); border: 2px solid #22c55e; }
+.ox-result-card.bad { background: linear-gradient(160deg, rgba(220, 38, 38, .42), rgba(153, 27, 27, .15)); border: 2px solid #ef4444; }
+.ox-result-card.neutral { background: var(--card); border: 2px solid var(--line); }
+.ox-ans-symbol { font-size: 52px; line-height: 1; }
+.ox-ans-title { font-size: 26px; font-weight: 900; }
+.ox-ans-title b { color: #fde047; }
+.ox-ans-sub { font-size: 15px; font-weight: 800; color: #e2e8f0; }
+.ox-explain { width: 100%; text-align: left; background: var(--card); border: 1px solid var(--line); border-left: 4px solid #facc15; border-radius: 14px; padding: 12px 14px; }
+.ox-explain-label { font-size: 12.5px; font-weight: 900; color: #fde047; margin-bottom: 4px; }
+.ox-explain-text { font-size: 15px; font-weight: 700; color: #e2e8f0; line-height: 1.45; word-break: keep-all; user-select: text; -webkit-user-select: text; }
+.ox-score-line { font-size: 14.5px; font-weight: 800; color: #e2e8f0; }
+.ox-score-line b { color: #fde047; }
+.ox-rules { display: flex; flex-direction: column; gap: 7px; font-size: 14px; font-weight: 700; color: #e2e8f0; }
+.ox-rules b { color: #fde047; }
+.ox-live { font-size: 12.5px; }
+
 /* ── Chosung ── */
 .cs-tiles { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
 .cs-tile { font-size: 46px; font-weight: 900; width: 66px; height: 66px; display: flex; align-items: center; justify-content: center; border-radius: 14px; background: linear-gradient(160deg, #fde68a, #f59e0b); color: #1c1917; box-shadow: 0 5px 0 #92400e; }
