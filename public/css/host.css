@@ -298,6 +298,62 @@ input, select, textarea { font-family: inherit; }
   .brand-sub { display: none; }
 }
 
+/* ── Responsive: 모바일·태블릿·좁은 화면 ──
+   무대(#stageWrap/#stage)를 화면 맨 위에 16:9 비율로 항상 띄우고,
+   관리자 패널(#admin)은 그 아래에서 남은 높이를 채우며 스크롤된다. */
+@media (max-width: 960px) {
+  #app { height: 100vh; height: 100dvh; }
+
+  .topbar { flex-wrap: wrap; gap: 6px 10px; padding: 6px 10px; }
+  .brand { gap: 8px; }
+  .brand-emoji { font-size: 20px; }
+  .brand h1 { font-size: 15px; }
+  .top-right { gap: 5px; }
+  .badge { font-size: 11px; padding: 4px 8px; }
+  .topbar .btn { font-size: 12px; padding: 6px 9px; border-radius: 8px; }
+
+  .layout { flex-direction: column; overflow: hidden; }
+
+  /* 무대 전광판: 화면 상단에 항상 표시 (가로는 꽉 차게, 세로는 40dvh 이하로 16:9 유지) */
+  #stageWrap {
+    order: -1;
+    flex: 0 0 auto;
+    width: 100%;
+    padding: 6px;
+  }
+  #stage {
+    flex: 0 0 auto;
+    width: min(100%, calc(40dvh * 16 / 9));
+    max-width: none;
+    aspect-ratio: 16 / 9;
+    margin: 0 auto;
+    border-radius: 12px;
+  }
+  /* 무대 위 오버레이(댄스막·일시정지)도 무대 영역에 맞춰 정렬 */
+  #danmakuLayer, #pauseOverlay {
+    inset: 6px auto;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(calc(100% - 12px), calc(40dvh * 16 / 9));
+    border-radius: 12px;
+  }
+  #pauseOverlay > div { font-size: 44px; }
+  #pauseOverlay p { font-size: 18px; }
+
+  /* 관리자 패널: 무대 아래에서 남은 높이를 채우고 스크롤 */
+  #admin {
+    order: 1;
+    width: 100%;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    border-right: 0;
+    border-top: 1px solid var(--line);
+    padding: 10px 10px calc(32px + env(safe-area-inset-bottom, 0px));
+  }
+  .panel { padding: 10px; }
+}
+
 /* ═══════════ Stage: OX 퀴즈 ═══════════ */
 .ox-stage {
   position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
