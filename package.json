@@ -1,0 +1,25 @@
+{
+  "name": "qr-recreation-server",
+  "version": "1.0.0",
+  "description": "🎮 QR 레크리에이션 — 무대 전광판 & 관객 참여 (실시간 소켓.IO 기반 레크리에이션 서버)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": [
+    "qr",
+    "recreation",
+    "socket.io",
+    "event",
+    "game",
+    "mc"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

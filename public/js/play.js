@@ -1,0 +1,955 @@
+/* ═══════════ QR 레크리에이션 — Audience client (/play) ═══════════ */
+(function () {
+  'use strict';
+
+  const Q = window.QRR, U = Q.utils, esc = U.escapeHtml;
+  const $ = (id) => document.getElementById(id);
+  const socket = io('/play');
+  const clientId = U.clientId();
+
+  let state = null;
+  let me = null;
+  let lastSig = '';
+  let refs = {};
+  let curId = '';
+  let connected = false;
+  let dmLastSent = 0;
+
+  const local = {
+    oxChoice: null, csState: '', csMsg: '', colorChoice: null, tenPhase: '',
+    balloonPops: 0, dogCalls: 0, snowThrows: 0, lastRoll: null, dogWinner: null
+  };
+
+  function readStore(k, d) { try { return localStorage.getItem(k) || d; } catch (e) { return d; } }
+  const storedNick = readStore('qrr-nick', '');
+
+  /* ─────────── small helpers ─────────── */
+  function toast(msg) {
+    const w = $('pToast');
+    const el = document.createElement('div');
+    el.className = 'p-toast'; el.textContent = msg;
+    w.appendChild(el);
+    setTimeout(() => el.remove(), 2400);
+    while (w.children.length > 3) w.firstElementChild.remove();
+  }
+  function vibrate(p) { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) { /* ignore */ } }
+  function emitAction(type, payload) { socket.emit('play:action', { type, payload: payload || {} }); }
+  function countdownEl() {
+    let el = $('pCountdown');
+    if (!el) { el = document.createElement('div'); el.id = 'pCountdown'; el.className = 'countdown-big hidden'; document.body.appendChild(el); }
+    return el;
+  }
+  function setCountdown(text) {
+    const el = countdownEl();
+    if (!text) { el.classList.add('hidden'); return; }
+    el.textContent = text;
+    el.classList.remove('hidden');
+  }
+  let goTimer = null;
+  function flashGo() {
+    const el = document.createElement('div');
+    el.className = 'go-flash'; el.textContent = 'GO!';
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 950);
+  }
+  function bindPad(el, action, sfx) {
+    if (!el) return;
+    let lastDown = 0;
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      emitAction(action, {});
+      if (sfx) Q.sfx[sfx] ? Q.sfx[sfx]() : 0;
+      vibrate(6);
+      el.classList.remove('pressed');
+      void el.offsetWidth;
+      el.classList.add('pressed');
+      lastDown = Date.now();
+    });
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+  function colorForLabel(label) {
+    const cols = ['#ef4444', '#f97316', '#f59e0b', '#eab308', '#22c55e', '#10b981', '#06b6d4', '#3b82f6', '#8b5cf6', '#ec4899'];
+    let h = 2166136261; const s = String(label);
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return cols[(h >>> 0) % cols.length];
+  }
+
+  /* ─────────── signature → which screen to build ─────────── */
+  function computeSig() {
+    if (!state) return 'loading';
+    if (!state.me) return 'join';
+    if (state.phase === 'lobby') return `waiting|${state.settings.teamMode ? 1 : 0}|${state.me.team || 0}`;
+    const id = state.settings.game, g = state.game || {};
+    let base = `${id}|${state.phase}|${g.status || ''}|${g.round || ''}`;
+    if (id === 'ox') base += `|${local.oxChoice || ''}|${g.meAnswer || ''}|${g.meCorrect}`;
+    if (id === 'chosung') base += `|${local.csState}|${g.meCorrect ? 1 : 0}`;
+    if (id === 'ten') base += `|${local.tenPhase}|${g.meStarted ? 1 : 0}|${g.meStopped ? 1 : 0}`;
+    if (id === 'color') base += `|${local.colorChoice || ''}|${g.meAlive ? 1 : 0}`;
+    if (id === 'snow') base += `|${g.myAlive === false ? 0 : 1}`;
+    return base;
+  }
+
+  /* ─────────── render ─────────── */
+  function render() {
+    if (!state) return;
+    me = state.me;
+    const sig = computeSig();
+    if (sig !== lastSig) {
+      lastSig = sig;
+      buildScreen(sig);
+    }
+    updateScreen();
+    updatePersistent();
+  }
+
+  function buildScreen(sig) {
+    refs = {};
+    const main = $('playMain');
+    main.scrollTop = 0;
+    if (sig === 'loading') { main.innerHTML = '<div class="p-loading">연결 중…</div>'; curId = ''; return; }
+    if (sig === 'join') { curId = 'join'; buildJoin(); return; }
+    if (sig.startsWith('waiting')) { curId = 'waiting'; buildWaiting(); return; }
+    curId = state.settings.game;
+    const g = state.game || {};
+    const finished = state.phase === 'finished' || g.status === 'finished';
+    switch (curId) {
+      case 'rowing': buildRowing(g, finished); break;
+      case 'kart': buildKart(g, finished); break;
+      case 'lotto': buildLotto(g); break;
+      case 'ox': buildOx(g); break;
+      case 'chosung': buildChosung(g); break;
+      case 'balloon': buildBalloon(g, finished); break;
+      case 'ten': buildTen(g); break;
+      case 'color': buildColor(g, finished); break;
+      case 'racing': buildRacing(g); break;
+      case 'dog': buildDog(g, finished); break;
+      case 'snow': buildSnow(g, finished); break;
+      case 'bowling': buildBowling(g); break;
+      default: main.innerHTML = '<div class="p-loading">게임을 준비 중…</div>';
+    }
+    if (curId !== 'rowing' && curId !== 'kart') setCountdown(null);
+  }
+
+  /* ─────────── JOIN ─────────── */
+  function buildJoin() {
+    const st = state.settings;
+    let teamField = '';
+    if (st.teamMode) {
+      let opts = '';
+      for (let n = 1; n <= st.teamCount; n++) opts += `<option value="${n}">${n}팀</option>`;
+      teamField = `<label class="join-field">팀 선택<select id="joinTeam">${opts}</select></label>`;
+    }
+    $('playMain').innerHTML = `<div class="screen">
+      <div class="card join-card">
+        <div class="big-emoji">🎮</div>
+        <div class="title">QR 레크리에이션</div>
+        <div class="subtitle">닉네임을 입력하고 입장하세요!<br>무대 전광판에 내 이름이 나옵니다</div>
+        <label class="join-field">닉네임 (최대 14자)
+          <input id="joinNick" type="text" maxlength="14" placeholder="예: 홍길동" value="${esc(storedNick)}" autocomplete="off" enterkeyhint="go">
+        </label>
+        ${teamField}
+        <div class="join-error" id="joinError"></div>
+        <button class="join-btn" id="joinBtn" type="button">참여하기 🚀</button>
+      </div>
+      <div class="muted">${st.teamMode ? `단체전 · ${st.teamCount}팀` : '개인전'} · ${esc(state.currentGame.emoji)} ${esc(state.currentGame.name)}</div>
+    </div>`;
+    const doJoin = () => {
+      const nickEl = $('joinNick');
+      const nick = nickEl ? nickEl.value.trim() : '';
+      if (!nick) { $('joinError').textContent = '닉네임을 입력하세요.'; return; }
+      const teamEl = $('joinTeam');
+      const team = teamEl ? parseInt(teamEl.value, 10) : null;
+      socket.emit('play:join', { clientId, nickname: nick, team }, (res) => {
+        if (res && res.ok) {
+          try { localStorage.setItem('qrr-nick', res.nickname); } catch (e) { /* ignore */ }
+          $('kickedBanner').classList.add('hidden');
+          Q.sfx.correct();
+        } else if (res && res.error) {
+          if ($('joinError')) $('joinError').textContent = res.error;
+        }
+      });
+    };
+    $('joinBtn').onclick = doJoin;
+    const nickEl = $('joinNick');
+    if (nickEl) {
+      nickEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doJoin(); } });
+      if (!storedNick) setTimeout(() => { try { nickEl.focus(); } catch (e) { /* ignore */ } }, 250);
+    }
+  }
+
+  /* ─────────── WAITING ROOM ─────────── */
+  function buildWaiting() {
+    const cg = state.currentGame;
+    const st = state.settings;
+    const teamPick = st.teamMode ? `<div style="width:100%"><div class="section-label">내 팀 바꾸기</div><div class="team-pick" id="teamPick">${(() => {
+      let h = '';
+      for (let n = 1; n <= st.teamCount; n++) h += `<button type="button" data-team="${n}" class="${me.team === n ? 'active' : ''}">${n}팀</button>`;
+      return h;
+    })()}</div></div>` : '';
+    $('playMain').innerHTML = `<div class="screen">
+      <div class="wait-box">
+        <div class="wait-emoji">⏳</div>
+        <div class="wait-text">호스트가 게임을 시작할 때까지 대기 중<span class="dots"></span></div>
+        <div class="wait-game">
+          <div class="wg-emoji">${cg.emoji}</div>
+          <div><div class="wg-name">다음 게임: ${esc(cg.name)}</div><div class="wg-desc">${esc(cg.desc)}</div></div>
+        </div>
+        <div class="wait-info">${esc(me.nickname)} 님${me.team ? ` · ${me.team}팀` : ''} · 지금 ${state.joinedCount}명 참여 중</div>
+        ${teamPick}
+        <div class="card" style="text-align:left">
+          <div class="section-label">🏆 실시간 점수 TOP 5</div>
+          <div class="top-list" id="waitTop">${topScoresHtml(state.topScores)}</div>
+        </div>
+      </div>
+    </div>`;
+    const tp = $('teamPick');
+    if (tp) tp.querySelectorAll('button').forEach((b) => {
+      b.onclick = () => socket.emit('play:join', { clientId, nickname: me.nickname, team: parseInt(b.dataset.team, 10) });
+    });
+  }
+  function topScoresHtml(list) {
+    if (!list || !list.length) return '<div class="muted">아직 점수가 없습니다</div>';
+    return list.map((x, i) => `<div class="top-row ${me && x.nickname === me.nickname ? 'me' : ''}"><span>${i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1}</span><span class="tr-name">${esc(x.nickname)}${x.team ? ` · ${x.team}팀` : ''}</span><span class="tr-val">${x.score}점</span></div>`).join('');
+  }
+  function resultsHtml(results, opts) {
+    if (!results || !results.length) return '<div class="muted">결과가 없습니다</div>';
+    opts = opts || {};
+    return results.map((r) => {
+      const name = r.nickname || r.name || (r.team ? r.team + '팀' : '?');
+      const isMe = me && (r.id === me.id || (opts.teamMode && r.team === me.team));
+      let val = '';
+      if (opts.value) val = opts.value(r);
+      return `<div class="top-row ${isMe ? 'me' : ''}"><span>${r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : r.rank}</span><span class="tr-name">${esc(name)}${isMe ? ' (나)' : ''}</span><span class="tr-val">${esc(val)}</span></div>`;
+    }).join('');
+  }
+
+  /* ─────────── 🚣 ROWING ─────────── */
+  function buildRowing(g, finished) {
+    if (finished) {
+      const res = g.results || [];
+      const mine = res.find((r) => r.id === g.myRacerId);
+      const top3 = res.slice(0, 3).map((r) => ({ ...r, nickname: r.name }));
+      $('playMain').innerHTML = `<div class="screen">
+        <div class="result-card ${mine && mine.rank <= 3 ? 'good' : 'neutral'}">
+          <div class="rc-emoji">${mine && mine.rank === 1 ? '🏆' : '🏁'}</div>
+          <div class="rc-title">${mine ? (mine.finishTime != null ? `${mine.rank}위! ${U.formatTime(mine.finishTime)}` : '미완주…') : '레이스 종료!'}</div>
+          <div class="rc-sub">${mine ? `광클 ${mine.taps}회 · ${mine.progress}m` : '무대 전광판에서 전체 순위를 확인하세요'}</div>
+        </div>
+        <div class="card" style="text-align:left"><div class="section-label">🏁 TOP 3</div><div class="top-list">${resultsHtml(top3, { value: (r) => r.finishTime != null ? U.formatTime(r.finishTime) : '-' })}</div></div>
+      </div>`;
+      return;
+    }
+    $('playMain').innerHTML = `<div class="screen">
+      <div class="title">🚣 조정 광클 배틀</div>
+      <div class="card progress-wrap">
+        <div class="progress-row"><span>내 배${state.settings.teamMode ? ` (${me.team}팀)` : ''}</span><span class="pr-val" id="rwProg">0.0m</span></div>
+        <div class="progress-track"><div class="progress-fill" id="rwFill"></div></div>
+        <div class="progress-row" style="margin-bottom:0;margin-top:8px"><span class="muted" id="rwRank">출발을 기다리는 중…</span><span class="muted" id="rwTaps">0회</span></div>
+      </div>
+      <button class="tap-pad rowing" id="rowPad" type="button"><span class="tp-emoji">🚣</span><span class="tp-text">젓기!</span><span class="tp-sub">화면을 계속 두드리세요 (광클!)</span></button>
+      <div class="muted">출발 5초 후 무대가 <b>TOP 5 줌인</b>으로 전환됩니다</div>
+    </div>`;
+    refs.prog = $('rwProg'); refs.fill = $('rwFill'); refs.rank = $('rwRank'); refs.taps = $('rwTaps'); refs.pad = $('rowPad');
+    bindPad(refs.pad, 'row', 'tap');
+    updateRowing({ status: g.status, countdown: g.countdown, elapsed: g.elapsed, zoom: g.zoom, racers: null });
+  }
+  function updateRowing(frame) {
+    if (curId !== 'rowing' || !refs.prog) return;
+    if (frame.status === 'countdown') setCountdown(String(Math.max(1, Math.ceil(frame.countdown || 1))));
+    else if (frame.status === 'racing' && frame.elapsed < 900 && refs._cd !== 'go') { setCountdown(null); }
+    else setCountdown(null);
+    if (!frame.racers) return;
+    const myId = state && state.game ? state.game.myRacerId : null;
+    const rows = frame.racers.map((r) => ({ id: r[0], p: r[1], v: r[2], ft: r[3], taps: r[4] }));
+    let mine = null, rank = 0;
+    const sorted = rows.slice().sort((a, b) => (a.ft != null || b.ft != null ? (a.ft == null ? 1 : b.ft == null ? -1 : a.ft - b.ft) : b.p - a.p));
+    sorted.forEach((r, i) => { if (r.id === myId) { mine = r; rank = i + 1; } });
+    refs._cd = frame.status;
+    if (mine) {
+      refs.prog.textContent = mine.p.toFixed(1) + 'm';
+      refs.fill.style.width = U.clamp(mine.p, 0, 100) + '%';
+      refs.taps.textContent = mine.taps + '회';
+      refs.rank.textContent = mine.ft != null ? `🏁 완주 ${rank}위 · ${U.formatTime(mine.ft)}` : `${rank}위 / ${rows.length}척 · ${frame.zoom ? '📹 TOP 5 줌인' : '전체 시점'}`;
+    }
+  }
+
+  /* ─────────── 🏎️ KART ─────────── */
+  function buildKart(g, finished) {
+    if (finished) {
+      const res = g.results || [];
+      const mine = res.find((r) => r.id === g.myRacerId);
+      const top3 = res.slice(0, 3).map((r) => ({ ...r, nickname: r.name }));
+      $('playMain').innerHTML = `<div class="screen">
+        <div class="result-card ${mine && mine.rank <= 3 ? 'good' : 'neutral'}">
+          <div class="rc-emoji">${mine && mine.rank === 1 ? '🏆' : '🏁'}</div>
+          <div class="rc-title">${mine ? (mine.finishTime != null ? `${mine.rank}위! ${U.formatTime(mine.finishTime)}` : '미완주…') : '레이스 종료!'}</div>
+          <div class="rc-sub">${mine ? `부스트 ${mine.taps}회 · ${mine.lapsDone}/${g.laps || 3}랩` : ''}</div>
+        </div>
+        <div class="card" style="text-align:left"><div class="section-label">🏁 TOP 3</div><div class="top-list">${resultsHtml(top3, { value: (r) => r.finishTime != null ? U.formatTime(r.finishTime) : '-' })}</div></div>
+      </div>`;
+      return;
+    }
+    $('playMain').innerHTML = `<div class="screen">
+      <div class="title">🏎️ ${state.settings.teamMode ? '팀 ' : ''}카트 레이스</div>
+      <div class="card progress-wrap">
+        <div class="progress-row"><span id="ktLap">LAP 1 / ${g.laps || 3}</span><span class="pr-val" id="ktProg">0%</span></div>
+        <div class="progress-track"><div class="progress-fill" id="ktFill" style="background:linear-gradient(90deg,#f97316,#ef4444)"></div></div>
+        <div class="progress-row" style="margin-bottom:0;margin-top:8px"><span class="muted" id="ktRank">출발을 기다리는 중…</span><span class="muted" id="ktTaps">0회</span></div>
+      </div>
+      <button class="tap-pad kart" id="kartPad" type="button"><span class="tp-emoji">🏎️</span><span class="tp-text">부스트!</span><span class="tp-sub">터치로 액셀을 밟으세요</span></button>
+      <div class="muted">3랩(300m) 완주! 팀전은 팀원들의 탭이 합쳐집니다</div>
+    </div>`;
+    refs.lap = $('ktLap'); refs.prog = $('ktProg'); refs.fill = $('ktFill'); refs.rank = $('ktRank'); refs.taps = $('ktTaps'); refs.pad = $('kartPad');
+    bindPad(refs.pad, 'boost', 'tap');
+  }
+  function updateKart(frame) {
+    if (curId !== 'kart' || !refs.prog) return;
+    if (frame.status === 'countdown') setCountdown(String(Math.max(1, Math.ceil(frame.countdown || 1))));
+    else setCountdown(null);
+    if (!frame.racers) return;
+    const myId = state && state.game ? state.game.myRacerId : null;
+    const laps = frame.laps || 3, total = laps * 100;
+    const rows = frame.racers.map((r) => ({ id: r[0], dist: r[1], v: r[2], ft: r[3], lapsDone: r[4], taps: r[5] }));
+    // compute rank
+    const sorted = rows.slice().sort((a, b) => (a.ft != null || b.ft != null ? (a.ft == null ? 1 : b.ft == null ? -1 : a.ft - b.ft) : b.dist - a.dist));
+    let mine = null, rank = 0;
+    sorted.forEach((r, i) => { if (r.id === myId) { mine = r; rank = i + 1; } });
+    if (mine) {
+      const pct = U.clamp(mine.dist / total * 100, 0, 100);
+      refs.prog.textContent = Math.round(pct) + '%';
+      refs.fill.style.width = pct + '%';
+      refs.lap.textContent = `LAP ${Math.min(laps, Math.floor(mine.dist / 100) + 1)} / ${laps}`;
+      refs.rank.textContent = mine.ft != null ? `🏁 완주 ${rank}위 · ${U.formatTime(mine.ft)}` : `${rank}위 / ${rows.length}대`;
+    }
+  }
+
+  /* ─────────── 🎲 LOTTO ─────────── */
+  function buildLotto(g) {
+    $('playMain').innerHTML = `<div class="screen">
+      <div class="big-emoji">🎲</div>
+      <div class="title">로또 추첨기</div>
+      <div class="subtitle" id="lotStatus"></div>
+      <div class="card">
+        <div class="section-label">🎉 추첨된 공</div>
+        <div class="drawn-list" id="lotDrawn"></div>
+      </div>
+    </div>`;
+    refs.drawn = $('lotDrawn'); refs.status = $('lotStatus'); refs.count = null;
+  }
+  function updateLotto(g) {
+    if (!refs.drawn) return;
+    const drawn = g.drawn || [];
+    if (refs.status) refs.status.textContent = g.status === 'finished' ? '🎉 추첨이 완료되었습니다!' : '유리 믹서에서 공이 뽑히고 있어요… 무대를 봐주세요!';
+    refs.drawn.innerHTML = drawn.length ? drawn.map((d) => `<span class="drawn-ball" style="background:${colorForLabel(d.label)}">${esc(d.label)}</span>`).join('') : '<span class="muted">아직 뽑힌 공이 없습니다</span>';
+  }
+
+  /* ─────────── ⭕ OX ─────────── */
+  function buildOx(g) {
+    const revealed = g.status === 'revealed';
+    if (revealed) {
+      const mine = g.meAnswer;
+      const ok = g.meCorrect === true;
+      $('playMain').innerHTML = `<div class="screen">
+        <div class="result-card ${mine ? (ok ? 'good' : 'bad') : 'neutral'}">
+          <div class="rc-emoji">${mine ? (ok ? '🎉' : '😅') : '🤔'}</div>
+          <div class="rc-title">${mine ? (ok ? '정답!' : '아쉬워요!') : '응답하지 않았어요'}</div>
+          <div class="rc-sub">정답은 <b>${esc(g.answer || '')}</b>${mine ? ` · 내 선택: ${esc(mine)}` : ''}</div>
+        </div>
+        <div class="tally-row">
+          <div class="tally-box o">O <b>${g.tally ? g.tally.O : 0}명</b></div>
+          <div class="tally-box x">X <b>${g.tally ? g.tally.X : 0}명</b></div>
+        </div>
+        <div class="muted">다음 문제를 기다려 주세요…</div>
+      </div>`;
+      return;
+    }
+    const choice = local.oxChoice || null;
+    const picked = choice || g.meAnswer;
+    $('playMain').innerHTML = `<div class="screen">
+      <div class="title">⭕ OX 퀴즈</div>
+      <div class="ox-question" id="oxQ">${g.status === 'open' ? esc(g.question || '') : '곧 문제가 출제됩니다…'}</div>
+      <div class="timer-line"><div class="timer-fill" id="oxTimer"></div></div>
+      <div class="ox-buttons">
+        <button type="button" class="ox-btn o ${picked === 'O' ? 'picked' : ''} ${picked && picked !== 'O' ? 'dim' : ''}" id="oxO" ${picked ? 'disabled' : ''}>⭕<small>O</small></button>
+        <button type="button" class="ox-btn x ${picked === 'X' ? 'picked' : ''} ${picked && picked !== 'X' ? 'dim' : ''}" id="oxX" ${picked ? 'disabled' : ''}>❌<small>X</small></button>
+      </div>
+      <div class="muted" id="oxNote">${picked ? `✅ ${picked}를 선택했습니다! 정답을 기다리는 중…` : 'O 또는 X를 누르세요!'}</div>
+    </div>`;
+    refs.timer = $('oxTimer'); refs.note = $('oxNote');
+    const choose = (c) => { if (local.oxChoice) return; local.oxChoice = c; emitAction('ox:answer', { choice: c }); vibrate(10); Q.sfx.tap(); render(); };
+    if ($('oxO')) $('oxO').onclick = () => choose('O');
+    if ($('oxX')) $('oxX').onclick = () => choose('X');
+  }
+
+  /* ─────────── 🔤 CHOSUNG ─────────── */
+  function buildChosung(g) {
+    const revealed = g.status === 'revealed';
+    const correct = g.meCorrect || local.csState === 'correct';
+    const tiles = Array.from(String(g.chosung || '').replace(/\s+/g, '')).map((c) => `<div class="cs-tile">${esc(c)}</div>`).join('');
+    if (revealed) {
+      $('playMain').innerHTML = `<div class="screen">
+        <div class="result-card ${correct ? 'good' : 'neutral'}">
+          <div class="rc-emoji">${correct ? '🎉' : '📢'}</div>
+          <div class="rc-title">${correct ? `정답! ${g.meRank || ''}등` : '아쉽게도 시간 초과!'}</div>
+          <div class="rc-sub">정답: <b>${esc((g.answers || []).join(' / '))}</b></div>
+        </div>
+        <div class="card" style="text-align:left"><div class="section-label">🏆 정답자</div><div class="top-list">${resultsHtml(g.winners || [], { value: (w) => `${w.rank}등 · ${w.answer}` })}</div></div>
+      </div>`;
+      return;
+    }
+    if (correct) {
+      $('playMain').innerHTML = `<div class="screen">
+        <div class="result-card good">
+          <div class="rc-emoji">🎉</div>
+          <div class="rc-title">정답! ${local.csRank || g.meRank || ''}등</div>
+          <div class="rc-sub">빠른 손가락이 최고! 결과를 기다려 주세요</div>
+        </div>
+        <div class="card" style="text-align:left"><div class="section-label">🏆 현재 정답자</div><div class="top-list">${resultsHtml(g.winners || [], { value: (w) => `${w.rank}등` })}</div></div>
+      </div>`;
+      return;
+    }
+    $('playMain').innerHTML = `<div class="screen">
+      <div class="title">🔤 초성 퀴즈</div>
+      <div class="cs-tiles" id="csTiles">${tiles || '<span class="muted">곧 문제가 출제됩니다…</span>'}</div>
+      <div class="cs-hint">${g.hint ? `힌트: ${esc(g.hint)}` : ''}</div>
+      <div class="timer-line"><div class="timer-fill" id="csTimer"></div></div>
+      <form class="cs-form" id="csForm" autocomplete="off">
+        <input id="csInput" type="text" maxlength="30" placeholder="정답을 입력하세요" enterkeyhint="send" ${g.status === 'open' ? '' : 'disabled'}>
+        <button type="submit" ${g.status === 'open' ? '' : 'disabled'}>제출</button>
+      </form>
+      <div class="muted" id="csMsg">${local.csState === 'wrong' ? esc(local.csMsg || '❌ 틀렸어요! 다시 시도!') : (g.status === 'open' ? '빠른 정답자가 점수를 따갑니다!' : '호스트가 문제를 출제하면 입력할 수 있어요')}</div>
+    </div>`;
+    refs.timer = $('csTimer');
+    const form = $('csForm');
+    if (form) {
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const inp = $('csInput');
+        const text = inp ? inp.value.trim() : '';
+        if (!text) return;
+        local.csState = ''; local.csPending = true;
+        emitAction('chosung:submit', { text });
+        if (inp) inp.value = '';
+      });
+    }
+  }
+
+  /* ─────────── 🎈 BALLOON ─────────── */
+  function buildBalloon(g, finished) {
+    if (finished) {
+      const res = g.results || [];
+      const mine = res.find((r) => r.id === me.id);
+      $('playMain').innerHTML = `<div class="screen">
+        <div class="result-card ${mine && mine.rank <= 3 ? 'good' : 'neutral'}">
+          <div class="rc-emoji">🎈</div>
+          <div class="rc-title">${mine ? `${mine.rank}위 · ${mine.count}개 터뜨림!` : '게임 종료!'}</div>
+          <div class="rc-sub">${mine ? '수고했어요!' : '다음 게임에서 다시 도전!'}</div>
+        </div>
+        <div class="card" style="text-align:left"><div class="section-label">🏆 TOP 5</div><div class="top-list">${resultsHtml(res.slice(0, 5), { value: (r) => `${r.count}개` })}</div></div>
+      </div>`;
+      return;
+    }
+    $('playMain').innerHTML = `<div class="screen">
+      <div class="title">🎈 풍선 터뜨리기</div>
+      <div class="stat-grid">
+        <div class="stat-box"><div class="sb-val" id="blMy">0</div><div class="sb-lab">내가 터뜨림</div></div>
+        <div class="stat-box"><div class="sb-val" id="blLeft">-</div><div class="sb-lab">남은 풍선</div></div>
+        <div class="stat-box"><div class="sb-val" id="blTotal">-</div><div class="sb-lab">전체 풍선</div></div>
+      </div>
+      <button class="tap-pad balloon" id="blPad" type="button"><span class="tp-emoji">🎈</span><span class="tp-text">터뜨리기!</span><span class="tp-sub">화면을 계속 두드리세요</span></button>
+      <div class="muted">터뜨릴 때마다 점수 획득! 무대의 풍선이 펑펑 터집니다</div>
+    </div>`;
+    refs.my = $('blMy'); refs.left = $('blLeft'); refs.total = $('blTotal'); refs.pad = $('blPad');
+    refs.myPops = g.myPops || 0; refs.popped = g.popped || 0; refs.totalN = g.total || 0;
+    bindPad(refs.pad, 'balloon:pop', 'pop');
+  }
+  function updateBalloon(g) {
+    if (!refs.my) return;
+    if (g && g.status === 'playing') { refs.totalN = g.total; }
+    refs.popped = Math.max(refs.popped || 0, g && g.popped || 0);
+    refs.myPops = Math.max(refs.myPops || 0, g && g.myPops || 0);
+    refs.my.textContent = refs.myPops;
+    refs.total.textContent = refs.totalN;
+    refs.left.textContent = Math.max(0, refs.totalN - refs.popped);
+  }
+
+  /* ─────────── 🙈 TEN ─────────── */
+  function buildTen(g) {
+    const playing = g.status === 'playing';
+    const finished = g.status === 'finished' || state.phase === 'finished';
+    if (finished) {
+      const mine = g.meResult;
+      const top5 = (g.results || []).map((r) => ({ ...r, nickname: r.nickname }));
+      $('playMain').innerHTML = `<div class="screen">
+        <div class="result-card ${mine && mine.rank <= 3 ? 'good' : 'neutral'}">
+          <div class="rc-emoji">${mine && mine.rank === 1 ? '🏆' : '🎯'}</div>
+          <div class="rc-title">${mine ? `${mine.rank}위 · ${(mine.elapsedMs / 1000).toFixed(3)}초` : '기록이 없습니다'}</div>
+          <div class="rc-sub">${mine ? `오차 ${mine.diffMs}ms (목표 ${(g.targetMs / 1000).toFixed(2)}초) · +${mine.points}점` : '다음에는 꼭 도전해 보세요!'}</div>
+        </div>
+        <div class="card" style="text-align:left"><div class="section-label">🏆 TOP 5</div><div class="top-list">${resultsHtml(top5, { value: (r) => `${(r.elapsedMs / 1000).toFixed(2)}초` })}</div></div>
+      </div>`;
+      return;
+    }
+    const started = local.tenPhase === 'counting' || local.tenPhase === 'stopped' || g.meStarted;
+    const stopped = local.tenPhase === 'stopped' || g.meStopped;
+    if (!playing) {
+      $('playMain').innerHTML = `<div class="screen"><div class="big-emoji">🙈</div><div class="title">눈감고 10초</div><div class="subtitle">곧 시작됩니다! 눈을 감을 준비하세요</div></div>`;
+      return;
+    }
+    if (!started) {
+      $('playMain').innerHTML = `<div class="screen">
+        <div class="title">🙈 눈감고 10초</div>
+        <div class="subtitle">[시작]을 누른 뒤 <b>눈을 감고</b> 마음속으로 10초를 세세요.<br>정확하다 싶을 때 [멈춤!]을 누르면 끝!</div>
+        <div class="ten-screen">
+          <div class="ten-blind">🙈</div>
+          <button class="ten-start-btn" id="tenGo" type="button">😑 시작 (눈 감기)</button>
+        </div>
+      </div>`;
+      $('tenGo').onclick = () => { local.tenPhase = 'counting'; emitAction('ten:go', {}); vibrate(20); Q.sfx.tick(); render(); };
+      return;
+    }
+    if (!stopped) {
+      $('playMain').innerHTML = `<div class="screen">
+        <div class="ten-screen">
+          <div class="ten-blind">🙈</div>
+          <div class="ten-counting-text">눈을 감고 세는 중…</div>
+          <div class="muted">정확히 10초라고 생각될 때 누르세요!</div>
+          <button class="ten-stop-btn" id="tenStop" type="button">멈춤!</button>
+        </div>
+      </div>`;
+      $('tenStop').onclick = () => { local.tenPhase = 'stopped'; emitAction('ten:stop', {}); vibrate([30, 40, 30]); Q.sfx.pop(); render(); };
+      return;
+    }
+    $('playMain').innerHTML = `<div class="screen">
+      <div class="ten-screen">
+        <div class="ten-blind">✅</div>
+        <div class="ten-counting-text">멈췄습니다!</div>
+        <div class="muted">결과를 기다리는 중… (시간은 발표 때 공개!)</div>
+        <div class="ten-done-box" id="tenCounts"></div>
+      </div>
+    </div>`;
+    refs.tenCounts = $('tenCounts');
+    updateTenCounts();
+  }
+  let tenCounts = { counting: 0, stopped: 0, total: 0 };
+  function updateTenCounts() {
+    if (refs.tenCounts) refs.tenCounts.textContent = `시작 ${tenCounts.counting}명 · 멈춤 ${tenCounts.stopped}명 / 전체 ${tenCounts.total}명`;
+  }
+
+  /* ─────────── 🌈 COLOR ─────────── */
+  function buildColor(g, finished) {
+    const st = state.settings;
+    if (finished) {
+      const res = g.results || [];
+      let mine = null;
+      if (st.teamMode) mine = res.find((r) => r.team === me.team);
+      else mine = res.find((r) => r.id === me.id);
+      $('playMain').innerHTML = `<div class="screen">
+        <div class="result-card ${mine && (mine.survived || (st.teamMode && mine.rank === 1)) ? 'good' : 'neutral'}">
+          <div class="rc-emoji">🌈</div>
+          <div class="rc-title">${mine ? `최종 ${mine.rank}위 · ${mine.score}점` : '게임 종료!'}</div>
+          <div class="rc-sub">${mine && !st.teamMode ? (mine.survived ? '🏆 끝까지 살아남았습니다!' : `${mine.outRound}라운드에 탈락…`) : (mine ? `${mine.nickname} 팀` : '')}</div>
+        </div>
+        <div class="card" style="text-align:left"><div class="section-label">🏆 결과</div><div class="top-list">${resultsHtml(res.slice(0, 8), { teamMode: st.teamMode, value: (r) => `${r.score}점` })}</div></div>
+      </div>`;
+      return;
+    }
+    if (g.status === 'round' && g.target) {
+      const alive = st.teamMode ? true : (g.meAlive || local.colorChoice != null);
+      const picked = local.colorChoice || g.meChoice;
+      const colors = (g.activeColors || []).map((id) => Q.colorById(id)).filter(Boolean);
+      $('playMain').innerHTML = `<div class="screen">
+        <div class="title">🌈 라운드 ${g.round}</div>
+        <div class="subtitle">무대 전광판의 <b>글자 뜻(=색깔)</b>을 빨리 누르세요!<br>글자에 칠해진 색이 아닙니다!</div>
+        <div class="timer-line"><div class="timer-fill" id="clTimer"></div></div>
+        ${!alive ? '<div class="result-card neutral"><div class="rc-emoji">💀</div><div class="rc-title">탈락!</div><div class="rc-sub">다음 라운드를 관전하세요</div></div>' : `
+          <div class="color-grid" id="clGrid">${colors.map((c) => `<button type="button" class="color-btn ${picked === c.id ? 'picked' : ''} ${picked && picked !== c.id ? 'dim' : ''}" data-color="${c.id}" style="background:${c.hex}" ${picked ? 'disabled' : ''}>${esc(c.name)}</button>`).join('')}</div>
+          <div class="muted" id="clNote">${picked ? '✅ 선택 완료! 결과를 기다리는 중…' : '색깔 버튼을 누르세요!'}</div>`}
+      </div>`;
+      refs.timer = $('clTimer');
+      const grid = $('clGrid');
+      if (grid) grid.querySelectorAll('button').forEach((b) => {
+        b.onclick = () => {
+          if (local.colorChoice) return;
+          local.colorChoice = b.dataset.color;
+          emitAction('color:pick', { color: local.colorChoice });
+          vibrate(8); Q.sfx.tap(); render();
+        };
+      });
+      return;
+    }
+    if (g.status === 'intermission' && g.roundResults) {
+      const rr = g.roundResults;
+      const target = Q.colorById(rr.target) || { name: rr.target };
+      const picked = local.colorChoice || g.meChoice;
+      const ok = picked === rr.target;
+      const wasAlive = st.teamMode ? true : !!g.meAlive;
+      $('playMain').innerHTML = `<div class="screen">
+        <div class="result-card ${ok ? 'good' : 'bad'}">
+          <div class="rc-emoji">${ok ? '🎉' : picked ? '😅' : '⏰'}</div>
+          <div class="rc-title">${ok ? '정답!' : picked ? '오답!' : '시간 초과!'}</div>
+          <div class="rc-sub">정답 색깔은 <b>${esc(target.name)}</b>${picked ? ` · 내 선택: ${esc((Q.colorById(picked) || { name: picked }).name)}` : ''}</div>
+        </div>
+        ${wasAlive ? '' : '<div class="muted">이번 라운드에서 탈락했습니다… 다음 라운드를 관전하세요</div>'}
+        <div class="muted" id="clWait">${g.round >= g.maxRounds ? '마지막 라운드! 결과 집계 중…' : '다음 라운드 준비 중…'}</div>
+      </div>`;
+      return;
+    }
+    $('playMain').innerHTML = `<div class="screen"><div class="big-emoji">🌈</div><div class="title">색깔 눈치 게임</div><div class="subtitle">곧 첫 라운드가 시작됩니다!</div></div>`;
+  }
+
+  /* ─────────── 🏇 RACING ─────────── */
+  function buildRacing(g) {
+    $('playMain').innerHTML = `<div class="screen">
+      <div class="big-emoji">🏇</div>
+      <div class="title">경품 달리기 추첨</div>
+      <div class="subtitle" id="rcStatus"></div>
+      <div class="card" style="text-align:left"><div class="section-label">🏁 이번 회차 레인</div><div class="lane-list" id="rcLanes"></div></div>
+      <div class="card" id="rcResultCard" style="display:none"></div>
+    </div>`;
+    refs.status = $('rcStatus'); refs.lanes = $('rcLanes'); refs.resCard = $('rcResultCard');
+  }
+  function updateRacing(g) {
+    if (!refs.lanes) return;
+    const running = g.status === 'running';
+    const finished = g.status === 'finished';
+    refs.status.textContent = finished ? '🎉 추첨 완료! 무대에서 당첨자를 확인하세요' : running ? '달리는 중… 과연 누가 결승선을 먼저 끊을까요?' : '곧 달리기가 시작됩니다!';
+    const winnerIds = new Set((g.winners && (finished || running)) ? [] : (g.winners || []).map((w) => w.id));
+    refs.lanes.innerHTML = (g.lanes || []).map((l, i) => `<div class="lane-row ${finished && l.isWinner ? 'winner' : ''}"><span class="lr-num">${i + 1}</span><span class="lr-name">${finished && l.isWinner ? '🎁 ' : ''}${esc(l.label)}</span>${finished && l.isWinner ? '<span>당첨!</span>' : ''}</div>`).join('') || '<div class="muted">출전 명단 준비 중…</div>';
+    const winners = g.winners || [];
+    if (finished && winners.length) {
+      const mineWin = winners.some((w) => w.label === me.nickname);
+      refs.resCard.style.display = 'block';
+      refs.resCard.innerHTML = mineWin
+        ? `<div class="result-card good" style="padding:14px"><div class="rc-emoji">🎉</div><div class="rc-title">축하합니다! 당첨!</div><div class="rc-sub">${esc(me.nickname)} 님이 경품 당첨자입니다!</div></div>`
+        : `<div class="result-card neutral" style="padding:14px"><div class="rc-emoji">🎁</div><div class="rc-title">당첨자: ${esc(winners.map((w) => w.label).join(', '))}</div><div class="rc-sub">아쉽게도 이번엔… 다음 회차를 노려보세요!</div></div>`;
+    } else {
+      refs.resCard.style.display = 'none';
+    }
+  }
+
+  /* ─────────── 🐶 DOG ─────────── */
+  function buildDog(g, finished) {
+    if (finished) {
+      const w = g.winner;
+      const mine = w && me && w.id === me.id;
+      $('playMain').innerHTML = `<div class="screen">
+        <div class="result-card ${mine ? 'good' : 'neutral'}">
+          <div class="rc-emoji">${mine ? '🐶🎉' : '🐾'}</div>
+          <div class="rc-title">${mine ? '강아지가 나를 불렀어요!' : (w ? `강아지가 ${esc(w.nickname)}에게 갔어요` : '아무도 부르지 않았어요…')}</div>
+          <div class="rc-sub">${w ? `${esc(w.nickname)} · ${w.calls}회 부름${mine ? ' (+100점)' : ''}` : '다음 판에서는 꼭 불러보세요!'}</div>
+        </div>
+        <div class="card" style="text-align:left"><div class="section-label">📣 많이 부른 사람</div><div class="top-list">${(g.top || []).map((c, i) => `<div class="top-row ${me && c.id === me.id ? 'me' : ''}"><span>${i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1}</span><span class="tr-name">${esc(c.nickname)}</span><span class="tr-val">${c.calls}회</span></div>`).join('') || '<div class="muted">기록 없음</div>'}</div></div>
+      </div>`;
+      return;
+    }
+    $('playMain').innerHTML = `<div class="screen">
+      <div class="title">🐶 강아지 부르기</div>
+      <div class="timer-line"><div class="timer-fill" id="dgTimer"></div></div>
+      <div class="stat-grid">
+        <div class="stat-box"><div class="sb-val" id="dgMy">0</div><div class="sb-lab">내가 부른 횟수</div></div>
+        <div class="stat-box"><div class="sb-val" id="dgTotal">0</div><div class="sb-lab">전체 부르기</div></div>
+        <div class="stat-box"><div class="sb-val" id="dgRank">-</div><div class="sb-lab">내 순위</div></div>
+      </div>
+      <button class="tap-pad dog" id="dgPad" type="button"><span class="tp-emoji">🐶</span><span class="tp-text">이리와! 부르기</span><span class="tp-sub">연타할수록 강아지가 내게 옵니다!</span></button>
+      <div class="card" style="text-align:left"><div class="section-label">📣 많이 부른 사람</div><div class="top-list" id="dgTop"><div class="muted">아직 없음</div></div></div>
+    </div>`;
+    refs.timer = $('dgTimer'); refs.my = $('dgMy'); refs.total = $('dgTotal'); refs.rank = $('dgRank'); refs.top = $('dgTop'); refs.pad = $('dgPad');
+    local.dogCalls = (g.meCalls || 0);
+    refs.my.textContent = local.dogCalls;
+    bindPad(refs.pad, 'dog:call', 'tap');
+    if (g.meCalls) { /* keep */ }
+  }
+  function updateDog(g) {
+    if (!refs.my) return;
+    if (g && g.status === 'calling') {
+      refs.my.textContent = Math.max(local.dogCalls, g.meCalls || 0);
+    }
+  }
+  function updateDogTick(f) {
+    if (curId !== 'dog' || !refs.my) return;
+    refs.total.textContent = f.total || 0;
+    const top = f.top || [];
+    const myPos = top.findIndex((c) => me && c.id === me.id);
+    refs.rank.textContent = myPos >= 0 ? (myPos + 1) + '위' : '-';
+    if (refs.top) refs.top.innerHTML = top.length ? top.map((c, i) => `<div class="top-row ${me && c.id === me.id ? 'me' : ''}"><span>${i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1}</span><span class="tr-name">${esc(c.nickname)}</span><span class="tr-val">${c.calls}회</span></div>`).join('') : '<div class="muted">아직 없음</div>';
+    if (refs.timer && f.endsAt) refs.timer.style.width = (U.clamp((f.endsAt - Date.now()) / (state.game.windowMs || 6000), 0, 1) * 100) + '%';
+  }
+
+  /* ─────────── ❄️ SNOW ─────────── */
+  function buildSnow(g, finished) {
+    if (finished) {
+      const res = g.results || [];
+      const mine = res.find((r) => r.id === g.myId);
+      $('playMain').innerHTML = `<div class="screen">
+        <div class="result-card ${mine && mine.rank <= 3 ? 'good' : 'neutral'}">
+          <div class="rc-emoji">${mine && mine.rank === 1 ? '🏆' : '❄️'}</div>
+          <div class="rc-title">${mine ? `${mine.rank}위 · ${mine.alive ? '생존!' : 'OUT'}` : '눈싸움 종료!'}</div>
+          <div class="rc-sub">${mine ? `남은 HP ${mine.hp} · ${mine.thrown}회 투척 · ${mine.hitDealt} 피해` : ''}</div>
+        </div>
+        <div class="card" style="text-align:left"><div class="section-label">🏆 TOP 8</div><div class="top-list">${resultsHtml(res.slice(0, 8), { value: (r) => r.alive ? `생존 HP ${r.hp}` : 'OUT' })}</div></div>
+      </div>`;
+      return;
+    }
+    const alive = g.myAlive !== false;
+    $('playMain').innerHTML = `<div class="screen">
+      <div class="title">❄️ 눈싸움</div>
+      <div class="stat-grid">
+        <div class="stat-box"><div class="sb-val" id="snHp">${g.myHp != null ? g.myHp : 100}</div><div class="sb-lab">내 눈사람 HP</div></div>
+        <div class="stat-box"><div class="sb-val" id="snAlive">${g.aliveCount != null ? g.aliveCount : '-'}</div><div class="sb-lab">남은 눈사람</div></div>
+        <div class="stat-box"><div class="sb-val" id="snThrow">0</div><div class="sb-lab">내 투척</div></div>
+      </div>
+      <div class="progress-track"><div class="progress-fill" id="snFill" style="width:${g.myHp != null ? g.myHp : 100}%;background:linear-gradient(90deg,#38bdf8,#818cf8)"></div></div>
+      ${alive ? `<button class="tap-pad snow" id="snPad" type="button"><span class="tp-emoji">❄️</span><span class="tp-text">눈뭉치 던지기!</span><span class="tp-sub">터치할 때마다 상대에게 눈뭉치 발사!</span></button>`
+        : `<div class="result-card bad"><div class="rc-emoji">💀</div><div class="rc-title">OUT!</div><div class="rc-sub">눈사람이 무너졌습니다… 남은 친구들을 응원해 주세요</div></div>`}
+      <div class="muted">마지막까지 살아남는 눈사람이 승리!</div>
+    </div>`;
+    refs.hp = $('snHp'); refs.alive = $('snAlive'); refs.thrown = $('snThrow'); refs.fill = $('snFill'); refs.pad = $('snPad');
+    local.snowThrows = 0;
+    if (refs.pad) {
+      bindPad(refs.pad, 'snow:throw', 'pop');
+      refs.pad.addEventListener('pointerdown', () => { local.snowThrows++; if (refs.thrown) refs.thrown.textContent = local.snowThrows; });
+    }
+  }
+  function updateSnowTick(f) {
+    if (curId !== 'snow' || !refs.hp || !state || !state.game) return;
+    const myId = state.game.myId;
+    let mine = null, alive = 0;
+    for (const row of (f.entities || [])) {
+      const [id, hp, al] = row;
+      if (al) alive++;
+      if (id === myId) mine = { hp, al: !!al };
+    }
+    if (mine) {
+      refs.hp.textContent = mine.hp;
+      refs.fill.style.width = U.clamp(mine.hp, 0, 100) + '%';
+    }
+    refs.alive.textContent = alive;
+  }
+
+  /* ─────────── 🎳 BOWLING ─────────── */
+  function buildBowling(g) {
+    const finished = g.status === 'finished' || state.phase === 'finished';
+    if (finished) {
+      const res = g.results || [];
+      const mine = g.myResult;
+      $('playMain').innerHTML = `<div class="screen">
+        <div class="result-card ${mine && mine.rank <= 3 ? 'good' : 'neutral'}">
+          <div class="rc-emoji">🎳</div>
+          <div class="rc-title">${mine ? `${mine.rank}위 · ${mine.score}핀${mine.strike ? ' 🔥STRIKE!' : mine.spare ? ' ✨SPARE' : ''}` : '게임 종료!'}</div>
+          <div class="rc-sub">${mine ? `투구: ${mine.rolls.join(' + ')}` : '참가자만 투구했어요'}</div>
+        </div>
+        <div class="card" style="text-align:left"><div class="section-label">🏆 TOP 8</div><div class="top-list">${resultsHtml(res.slice(0, 8), { value: (r) => `${r.score}핀` })}</div></div>
+      </div>`;
+      return;
+    }
+    $('playMain').innerHTML = `<div class="screen">
+      <div class="big-emoji">🎳</div>
+      <div class="title">볼링</div>
+      <div class="subtitle">무대 전광판에서 투구를 지켜보세요!<br>내 차례가 되면 결과가 여기에 표시됩니다</div>
+      <div class="card" id="bwCard" style="width:100%"><div class="muted">차례를 기다리는 중…</div></div>
+    </div>`;
+    refs.card = $('bwCard');
+  }
+  function updateBowlingRoll(d) {
+    if (curId !== 'bowling' || !refs.card || !state) return;
+    const myId = state.settings.teamMode ? 'team-' + me.team : me.id;
+    if (d.playerId !== myId) return;
+    const res = d.strike ? '🔥 STRIKE!' : d.spare ? '✨ SPARE!' : (d.pins === 0 ? '😅 거터…' : `${d.pins}핀!`);
+    refs.card.innerHTML = `<div class="result-card ${d.pins >= 8 ? 'good' : 'neutral'}" style="padding:14px"><div class="rc-emoji">🎳</div><div class="rc-title">${res}</div><div class="rc-sub">${d.roll}구 · 합계 ${d.frameTotal}핀</div></div>`;
+    if (d.strike || d.spare) Q.sfx.win(); else Q.sfx.pop();
+  }
+
+  /* ─────────── dynamic updates (state-driven) ─────────── */
+  function updateScreen() {
+    const g = state.game; if (!g) return;
+    if (curId === 'waiting' && $('waitTop')) $('waitTop').innerHTML = topScoresHtml(state.topScores);
+    if (curId === 'lotto') updateLotto(g);
+    if (curId === 'balloon') updateBalloon(g);
+    if (curId === 'racing') updateRacing(g);
+    if (curId === 'dog') updateDog(g);
+    if (curId === 'ox') {
+      if (refs.timer && g.status === 'open') {
+        const left = Math.max(0, g.endsAt - Date.now());
+        refs.timer.style.width = (U.clamp(left / g.timeLimitMs, 0, 1) * 100) + '%';
+      }
+    }
+  }
+
+  function updatePersistent() {
+    // header me chip
+    const meEl = $('pMe');
+    if (me) {
+      meEl.innerHTML = `<span class="me-chip"><span class="dot" style="background:${esc(me.color)}"></span>${esc(me.nickname)}${me.team ? ' · ' + me.team + '팀' : ''}</span>`;
+    } else meEl.innerHTML = '';
+    // scoreline
+    const sl = $('pScoreline');
+    if (me) {
+      let teamTxt = '';
+      if (state.settings.teamMode && state.teamScores && state.teamScores.length) {
+        const mineT = state.teamScores.find((t) => t.team === me.team);
+        if (mineT) teamTxt = ` · 🚩 ${mineT.name} ${mineT.score}점`;
+      }
+      sl.innerHTML = `🏆 내 점수 <b>${me.score}점</b> · ${me.rank}위 / ${state.joinedCount}명${teamTxt}${connected ? '' : ' · ⚠ 연결 재시도 중'}`;
+    } else {
+      sl.innerHTML = connected ? '' : '⚠ 서버 연결 재시도 중…';
+    }
+    // danmaku bar disabled state
+    const bar = $('danmakuBar');
+    const enabled = state.danmakuEnabled && !!me;
+    $('dmInput').disabled = !enabled;
+    $('dmSend').disabled = !enabled;
+    document.querySelectorAll('.dm-quick').forEach((b) => { b.disabled = !enabled; });
+    $('dmInput').placeholder = !me ? '입장 후 응원 메시지를 보낼 수 있어요' : (state.danmakuEnabled ? '응원 한마디!' : '응원 기능이 꺼져 있습니다');
+    // pause overlay
+    const ov = $('pOverlay');
+    if (state.phase === 'paused') {
+      if (!ov.querySelector('.pause-overlay')) ov.innerHTML = `<div class="pause-overlay"><div class="po-emoji">⏸</div><div class="po-text">일시정지됨</div><div class="po-sub">호스트가 다시 시작할 때까지 잠시만 기다려 주세요</div></div>`;
+    } else {
+      if (ov.firstChild) ov.innerHTML = '';
+    }
+  }
+
+  /* ─────────── tick ─────────── */
+  function onTick(frame) {
+    if (!frame || !state) return;
+    if (frame.t === 'rowing') updateRowing(frame);
+    else if (frame.t === 'kart') updateKart(frame);
+    else if (frame.t === 'dog') updateDogTick(frame);
+    else if (frame.t === 'snow') updateSnowTick(frame);
+    else if (frame.t === 'ten') {
+      tenCounts.counting = frame.counting || 0; tenCounts.stopped = frame.stopped || 0;
+      if (!tenCounts.total) tenCounts.total = (state.game && state.game.totalPlayers) || 0;
+      updateTenCounts();
+    } else if (frame.t === 'ox' && curId === 'ox' && refs.note && state.game && state.game.status === 'open' && !local.oxChoice) {
+      refs.note.textContent = `응답 ${frame.answered || 0}명 · O ${frame.O || 0} / X ${frame.X || 0}`;
+    } else if (frame.t === 'color' && curId === 'color' && state.game && state.game.status === 'round' && !local.colorChoice) {
+      const n = document.getElementById('clNote'); if (n) n.textContent = `응답 ${frame.answered || 0}명 · 색깔 버튼을 누르세요!`;
+    }
+  }
+
+  /* ─────────── events ─────────── */
+  function onEvent(name, data) {
+    if (!data && name !== 'paused') data = {};
+    switch (name) {
+      case 'ox:ask': local.oxChoice = null; Q.sfx.tick(); break;
+      case 'ox:reveal': if (data.correctCount > 0) Q.sfx.correct(); else Q.sfx.wrong(); break;
+      case 'chosung:ask': local.csState = ''; local.csMsg = ''; local.csRank = null; Q.sfx.tick(); break;
+      case 'chosung:correct':
+        if (me && data.id === me.id) { local.csState = 'correct'; local.csRank = data.rank; Q.sfx.correct(); vibrate([30, 40, 30]); }
+        break;
+      case 'chosung:wrong':
+        if (me && data.id === me.id) { local.csState = 'wrong'; local.csMsg = '❌ 틀렸어요! 다시 시도해 보세요!'; Q.sfx.wrong(); vibrate(40); }
+        break;
+      case 'balloon:pop':
+        if (refs.pad) { refs.pad.classList.remove('popped'); void refs.pad.offsetWidth; refs.pad.classList.add('popped'); }
+        if (me && data.popper === me.id) { refs.myPops = data.myPops; Q.sfx.pop(); }
+        refs.popped = data.popped; if (data.total) refs.totalN = data.total;
+        if (refs.my) { refs.my.textContent = refs.myPops || 0; refs.total.textContent = refs.totalN || 0; refs.left.textContent = Math.max(0, (refs.totalN || 0) - (refs.popped || 0)); }
+        return; // no rebuild needed
+      case 'balloon:finish': Q.sfx.win(); break;
+      case 'color:round': local.colorChoice = null; Q.sfx.tick(); break;
+      case 'color:roundEnd':
+        if (data.target && local.colorChoice === data.target) { Q.sfx.correct(); vibrate(15); } else { Q.sfx.wrong(); }
+        break;
+      case 'color:finish': Q.sfx.win(); break;
+      case 'dog:start': local.dogCalls = 0; Q.sfx.whoosh(); break;
+      case 'dog:winner': Q.sfx.win(); break;
+      case 'ten:start': local.tenPhase = ''; Q.sfx.whoosh(); break;
+      case 'ten:result': Q.sfx.win(); break;
+      case 'race:start': Q.sfx.whoosh(); break;
+      case 'race:finish': Q.sfx.win(); break;
+      case 'lotto:ball': Q.sfx.popper ? Q.sfx.popper() : Q.sfx.pop(); break;
+      case 'lotto:done': Q.sfx.win(); break;
+      case 'rowing:go': case 'kart:go': flashGo(); if (curId === 'rowing' || curId === 'kart') setCountdown(null); break;
+      case 'rowing:finish': case 'kart:finish': case 'snow:finish': case 'bowling:finish': Q.sfx.win(); break;
+      case 'bowling:start': local.lastRoll = null; Q.sfx.whoosh(); break;
+      case 'bowling:roll': updateBowlingRoll(data); return;
+      case 'snow:hit': {
+        // my own throw count is local; update hp display via tick
+        break;
+      }
+    }
+    render();
+  }
+
+  /* ─────────── danmaku ─────────── */
+  function sendDanmaku(text) {
+    if (!me) { toast('먼저 입장해 주세요!'); return; }
+    if (!state || !state.danmakuEnabled) { toast('응원 기능이 꺼져 있습니다'); return; }
+    const t = String(text || '').trim().slice(0, 40);
+    if (!t) return;
+    const now = Date.now();
+    if (now - dmLastSent < 700) { toast('잠깐! 너무 빨라요 😆'); return; }
+    dmLastSent = now;
+    socket.emit('play:danmaku', { text: t });
+  }
+  function showDanmaku(item) {
+    if (!item) return;
+    const w = $('pDanmakuOverlay');
+    const el = document.createElement('div');
+    el.className = 'pd-item';
+    el.innerHTML = `<span style="color:${esc(item.color || '#fff')}">${esc(item.nickname)}</span> ${esc(item.text)}`;
+    w.appendChild(el);
+    setTimeout(() => el.remove(), 3500);
+    while (w.children.length > 4) w.firstElementChild.remove();
+  }
+
+  /* ─────────── rAF loop: timer bars & countdown ─────────── */
+  function loop() {
+    requestAnimationFrame(loop);
+    if (!state || !state.game) return;
+    const g = state.game;
+    if (refs.timer) {
+      let frac = -1;
+      if ((curId === 'ox' || curId === 'chosung') && g.status === 'open' && g.endsAt) frac = (g.endsAt - Date.now()) / g.timeLimitMs;
+      else if (curId === 'color' && g.status === 'round' && g.deadline) frac = (g.deadline - Date.now()) / g.winMs;
+      else if (curId === 'dog' && g.status === 'calling' && g.endsAt) frac = (g.endsAt - Date.now()) / (g.windowMs || 6000);
+      if (frac >= 0) {
+        const f = U.clamp(frac, 0, 1);
+        refs.timer.style.width = (f * 100) + '%';
+        refs.timer.classList.toggle('low', f < 0.3);
+      }
+    }
+    if (curId === 'dog' && refs.timer && g.status === 'calling' && g.endsAt && state.phase === 'playing') {
+      // while ticking, endsAt comes from state snapshot initially
+      refs.timer.style.width = (U.clamp((g.endsAt - Date.now()) / (g.windowMs || 6000), 0, 1) * 100) + '%';
+    }
+  }
+
+  /* ─────────── socket wiring ─────────── */
+  socket.on('connect', () => { connected = true; if (state) updatePersistent(); });
+  socket.on('disconnect', () => { connected = false; if (state) updatePersistent(); });
+  socket.on('state', (s) => {
+    const prevGame = state && state.settings ? state.settings.game + '|' + state.phase : '';
+    state = s; me = s.me;
+    // reset locals on phase/game change
+    const nowKey = s.settings.game + '|' + s.phase;
+    if (nowKey !== prevGame) {
+      if (s.phase === 'lobby') { local.oxChoice = null; local.csState = ''; local.colorChoice = null; local.tenPhase = ''; local.balloonPops = 0; local.dogCalls = 0; local.lastRoll = null; }
+      if (s.settings.game !== (prevGame.split('|')[0])) { local.oxChoice = null; local.csState = ''; local.csMsg = ''; local.colorChoice = null; local.tenPhase = ''; }
+    }
+    render();
+  });
+  socket.on('tick', onTick);
+  socket.on('event', (ev) => { if (ev) onEvent(ev.name, ev.data); });
+  socket.on('danmaku', showDanmaku);
+  socket.on('kicked', () => {
+    local.oxChoice = null; local.csState = ''; local.colorChoice = null; local.tenPhase = '';
+    $('kickedBanner').classList.remove('hidden');
+    toast('호스트가 참가자를 초기화했습니다');
+  });
+
+  /* ─────────── init ─────────── */
+  function init() {
+    $('dmSend').addEventListener('click', () => { const inp = $('dmInput'); sendDanmaku(inp.value); inp.value = ''; });
+    $('dmInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); const inp = $('dmInput'); sendDanmaku(inp.value); inp.value = ''; inp.blur(); } });
+    document.querySelectorAll('.dm-quick').forEach((b) => {
+      b.addEventListener('click', () => { sendDanmaku(b.dataset.dm); Q.sfx.click(); });
+    });
+    document.addEventListener('gesturestart', (e) => e.preventDefault());
+    requestAnimationFrame(loop);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();

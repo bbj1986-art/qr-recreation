@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>🎮 QR 레크리에이션 — 무대 전광판 &amp; 관객 참여</title>
+  <link rel="stylesheet" href="/css/host.css">
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-emoji">🎮</span>
+      <div>
+        <h1>QR 레크리에이션</h1>
+        <span class="brand-sub">무대 전광판 &amp; 관객 참여</span>
+      </div>
+    </div>
+    <div class="top-right">
+      <span id="joinBadge" class="badge">👥 참가자 0</span>
+      <span id="connBadge" class="badge ok">● 호스트 연결됨</span>
+      <button id="qrBtn" class="btn primary">📱 QR 코드</button>
+      <button id="fullBtn" class="btn">⛶ 무대 전체화면</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside id="admin">
+      <section class="panel">
+        <h3>🎯 게임 선택</h3>
+        <div id="gameGrid" class="game-grid"></div>
+      </section>
+
+      <section class="panel">
+        <h3>⚙️ 진행 설정</h3>
+        <div class="field-row">
+          <div class="field-label">모드</div>
+          <div class="segmented" id="teamModeSeg">
+            <button type="button" data-team="false" class="active">👤 개인전</button>
+            <button type="button" data-team="true">👥 단체전</button>
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field-label">난이도</div>
+          <div class="segmented" id="difficultySeg">
+            <button type="button" data-diff="easy">🌿 쉬움</button>
+            <button type="button" data-diff="normal" class="active">⚡ 보통</button>
+            <button type="button" data-diff="hard">🔥 어려움</button>
+          </div>
+        </div>
+        <div class="grid2">
+          <label class="field"><span>참가자 수 <em>2~1000</em></span><input type="number" id="participantCount" min="2" max="1000" value="12"></label>
+          <label class="field"><span>팀 수 <em>2~50</em></span><input type="number" id="teamCount" min="2" max="50" value="4"></label>
+          <label class="field"><span>추첨 풀</span>
+            <select id="drawMode">
+              <option value="numbers">🔢 번호 (1~N)</option>
+              <option value="names">📝 이름 목록</option>
+              <option value="joined">📱 QR 참여자</option>
+            </select>
+          </label>
+          <label class="field"><span>로또 공 수 <em>1~20</em></span><input type="number" id="drawCount" min="1" max="20" value="6"></label>
+          <label class="field"><span>경품 당첨자 <em>1~10</em></span><input type="number" id="prizeCount" min="1" max="10" value="1"></label>
+        </div>
+        <label class="field" id="namesField"><span>이름 목록 <em>줄바꿈/쉼표로 구분</em></span><textarea id="namesPool" rows="3" placeholder="홍길동&#10;김철수&#10;이영희"></textarea></label>
+      </section>
+
+      <section class="panel">
+        <h3>🎛️ 진행 컨트롤</h3>
+        <div class="controls">
+          <button id="startBtn" class="btn big green">▶ 시작</button>
+          <button id="pauseBtn" class="btn big amber">⏸ 일시정지</button>
+          <button id="resetBtn" class="btn big red">🔄 새 게임</button>
+        </div>
+        <div class="phase-line">
+          <span id="phaseBadge" class="phase-badge">대기 중</span>
+          <span id="phaseDetail" class="phase-detail"></span>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h3 id="gamePanelTitle">🎛️ 게임별 컨트롤</h3>
+        <div id="gameControls"></div>
+      </section>
+
+      <section class="panel">
+        <h3>🏆 실시간 점수판
+          <span class="h3-actions">
+            <button id="scoreResetBtn" class="mini-btn" title="모든 점수를 0으로">점수 초기화</button>
+            <button id="participantsClearBtn" class="mini-btn danger" title="입장한 참가자를 모두 내보냅니다">참가자 초기화</button>
+          </span>
+        </h3>
+        <div id="scoreboard"></div>
+      </section>
+
+      <section class="panel">
+        <h3>👥 참가자 <span id="participantCountBadge" class="count-pill">0명</span></h3>
+        <div id="participantList" class="participant-list"></div>
+      </section>
+    </aside>
+
+    <main id="stageWrap">
+      <div id="stage"></div>
+      <div id="danmakuLayer"></div>
+      <div id="pauseOverlay" class="hidden"><div>⏸</div><p>일시정지됨</p></div>
+    </main>
+  </div>
+</div>
+
+<!-- QR modal -->
+<div id="qrModal" class="modal hidden">
+  <div class="modal-card qr-card">
+    <button class="modal-close" data-close="qrModal">✕</button>
+    <h2>📱 관객 참여 QR 코드</h2>
+    <p class="muted">관객이 스마트폰 카메라로 스캔하면 참여 화면(/play)으로 이동합니다.</p>
+    <div class="qr-wrap"><canvas id="qrCanvas"></canvas></div>
+    <div class="qr-url">
+      <code id="qrUrlText"></code>
+      <button id="qrCopyBtn" class="btn small">📋 복사</button>
+    </div>
+    <div class="qr-foot">
+      <span id="qrJoinCount">현재 참가자 0명</span>
+      <button id="qrDownloadBtn" class="btn small">💾 이미지 저장</button>
+    </div>
+  </div>
+</div>
+
+<!-- Full ranking modal -->
+<div id="rankModal" class="modal hidden">
+  <div class="modal-card rank-card">
+    <button class="modal-close" data-close="rankModal">✕</button>
+    <h2 id="rankTitle">전체 순위</h2>
+    <div id="rankBody"></div>
+  </div>
+</div>
+
+<div id="toastWrap"></div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="/js/qrcode.js"></script>
+<script src="/js/shared.js"></script>
+<script src="/js/stages/rowing.js"></script>
+<script src="/js/stages/lotto.js"></script>
+<script src="/js/stages/ox.js"></script>
+<script src="/js/stages/chosung.js"></script>
+<script src="/js/stages/balloon.js"></script>
+<script src="/js/stages/ten.js"></script>
+<script src="/js/stages/color.js"></script>
+<script src="/js/stages/racing.js"></script>
+<script src="/js/stages/dog.js"></script>
+<script src="/js/stages/kart.js"></script>
+<script src="/js/stages/snow.js"></script>
+<script src="/js/stages/bowling.js"></script>
+<script src="/js/host.js"></script>
+</body>
+</html>

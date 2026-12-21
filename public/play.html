@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1020">
+  <title>🎮 QR 레크리에이션 — 관객 참여</title>
+  <link rel="stylesheet" href="/css/play.css">
+</head>
+<body>
+<div id="playApp">
+  <header class="p-top">
+    <div class="p-brand">🎮 <b>QR 레크리에이션</b></div>
+    <div class="p-me" id="pMe"></div>
+  </header>
+  <div id="kickedBanner" class="hidden">호스트가 참가자를 초기화했습니다. 다시 입장해 주세요.</div>
+  <main id="playMain">
+    <div class="p-loading">연결 중…</div>
+  </main>
+  <footer class="p-bottom">
+    <div class="p-danmaku" id="danmakuBar">
+      <button class="dm-quick" type="button" data-dm="👏">👏</button>
+      <button class="dm-quick" type="button" data-dm="🔥">🔥</button>
+      <button class="dm-quick" type="button" data-dm="🎉">🎉</button>
+      <button class="dm-quick" type="button" data-dm="💪">💪</button>
+      <button class="dm-quick" type="button" data-dm="😆">😆</button>
+      <input id="dmInput" type="text" maxlength="40" placeholder="응원 한마디!" autocomplete="off">
+      <button id="dmSend" class="dm-send" type="button">전송</button>
+    </div>
+    <div class="p-scoreline" id="pScoreline"></div>
+  </footer>
+</div>
+<div id="pOverlay"></div>
+<div id="pDanmakuOverlay"></div>
+<div id="pToast"></div>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/js/shared.js"></script>
+<script src="/js/play.js"></script>
+</body>
+</html>
