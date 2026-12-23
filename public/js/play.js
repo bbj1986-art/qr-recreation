@@ -82,10 +82,13 @@
     if (state.phase === 'lobby') return `waiting|${state.settings.teamMode ? 1 : 0}|${state.me.team || 0}`;
     const id = state.settings.game, g = state.game || {};
     let base = `${id}|${state.phase}|${g.status || ''}|${g.round || ''}`;
+    // 개인 결과(myResult/meResult)는 state→me 순서로 늦게 도착하므로 시그니처에 포함해 화면을 다시 그린다
+    const pv = (x) => (x == null ? '' : String(x.rank != null ? x.rank : (x.nickname || x.name || x.id || 'y')));
+    base += `|r:${pv(g.myResult)}|tr:${pv(g.meResult)}`;
     if (id === 'ox') base += `|${local.oxChoice || ''}|${g.meAnswer || ''}|${g.meCorrect}|${g.meAwarded || 0}`;
     if (id === 'chosung') base += `|${local.csState}|${g.meCorrect ? 1 : 0}`;
     if (id === 'ten') base += `|${local.tenPhase}|${g.meStarted ? 1 : 0}|${g.meStopped ? 1 : 0}`;
-    if (id === 'color') base += `|${local.colorChoice || ''}|${g.meAlive ? 1 : 0}`;
+    if (id === 'color') base += `|${local.colorChoice || ''}|${g.meChoice || ''}|${g.meAlive ? 1 : 0}`;
     if (id === 'snow') base += `|${g.myAlive === false ? 0 : 1}`;
     return base;
   }
@@ -228,7 +231,7 @@
   function buildRowing(g, finished) {
     if (finished) {
       const res = g.results || [];
-      const mine = res.find((r) => r.id === g.myRacerId);
+      const mine = g.myResult || res.find((r) => r.id === g.myRacerId);
       const top3 = res.slice(0, 3).map((r) => ({ ...r, nickname: r.name }));
       $('playMain').innerHTML = `<div class="screen">
         <div class="result-card ${mine && mine.rank <= 3 ? 'good' : 'neutral'}">
@@ -257,28 +260,15 @@
   function updateRowing(frame) {
     if (curId !== 'rowing' || !refs.prog) return;
     if (frame.status === 'countdown') setCountdown(String(Math.max(1, Math.ceil(frame.countdown || 1))));
-    else if (frame.status === 'racing' && frame.elapsed < 900 && refs._cd !== 'go') { setCountdown(null); }
     else setCountdown(null);
-    if (!frame.racers) return;
-    const myId = state && state.game ? state.game.myRacerId : null;
-    const rows = frame.racers.map((r) => ({ id: r[0], p: r[1], v: r[2], ft: r[3], taps: r[4] }));
-    let mine = null, rank = 0;
-    const sorted = rows.slice().sort((a, b) => (a.ft != null || b.ft != null ? (a.ft == null ? 1 : b.ft == null ? -1 : a.ft - b.ft) : b.p - a.p));
-    sorted.forEach((r, i) => { if (r.id === myId) { mine = r; rank = i + 1; } });
     refs._cd = frame.status;
-    if (mine) {
-      refs.prog.textContent = mine.p.toFixed(1) + 'm';
-      refs.fill.style.width = U.clamp(mine.p, 0, 100) + '%';
-      refs.taps.textContent = mine.taps + '회';
-      refs.rank.textContent = mine.ft != null ? `🏁 완주 ${rank}위 · ${U.formatTime(mine.ft)}` : `${rank}위 / ${rows.length}척 · ${frame.zoom ? '📹 TOP 5 줌인' : '전체 시점'}`;
-    }
   }
 
   /* ─────────── 🏎️ KART ─────────── */
   function buildKart(g, finished) {
     if (finished) {
       const res = g.results || [];
-      const mine = res.find((r) => r.id === g.myRacerId);
+      const mine = g.myResult || res.find((r) => r.id === g.myRacerId);
       const top3 = res.slice(0, 3).map((r) => ({ ...r, nickname: r.name }));
       $('playMain').innerHTML = `<div class="screen">
         <div class="result-card ${mine && mine.rank <= 3 ? 'good' : 'neutral'}">
@@ -307,21 +297,6 @@
     if (curId !== 'kart' || !refs.prog) return;
     if (frame.status === 'countdown') setCountdown(String(Math.max(1, Math.ceil(frame.countdown || 1))));
     else setCountdown(null);
-    if (!frame.racers) return;
-    const myId = state && state.game ? state.game.myRacerId : null;
-    const laps = frame.laps || 3, total = laps * 100;
-    const rows = frame.racers.map((r) => ({ id: r[0], dist: r[1], v: r[2], ft: r[3], lapsDone: r[4], taps: r[5] }));
-    // compute rank
-    const sorted = rows.slice().sort((a, b) => (a.ft != null || b.ft != null ? (a.ft == null ? 1 : b.ft == null ? -1 : a.ft - b.ft) : b.dist - a.dist));
-    let mine = null, rank = 0;
-    sorted.forEach((r, i) => { if (r.id === myId) { mine = r; rank = i + 1; } });
-    if (mine) {
-      const pct = U.clamp(mine.dist / total * 100, 0, 100);
-      refs.prog.textContent = Math.round(pct) + '%';
-      refs.fill.style.width = pct + '%';
-      refs.lap.textContent = `LAP ${Math.min(laps, Math.floor(mine.dist / 100) + 1)} / ${laps}`;
-      refs.rank.textContent = mine.ft != null ? `🏁 완주 ${rank}위 · ${U.formatTime(mine.ft)}` : `${rank}위 / ${rows.length}대`;
-    }
   }
 
   /* ─────────── 🎲 LOTTO ─────────── */
@@ -547,7 +522,7 @@
   function buildBalloon(g, finished) {
     if (finished) {
       const res = g.results || [];
-      const mine = res.find((r) => r.id === me.id);
+      const mine = g.myResult || res.find((r) => r.id === me.id);
       $('playMain').innerHTML = `<div class="screen">
         <div class="result-card ${mine && mine.rank <= 3 ? 'good' : 'neutral'}">
           <div class="rc-emoji">🎈</div>
@@ -650,9 +625,11 @@
     const st = state.settings;
     if (finished) {
       const res = g.results || [];
-      let mine = null;
-      if (st.teamMode) mine = res.find((r) => r.team === me.team);
-      else mine = res.find((r) => r.id === me.id);
+      let mine = g.myResult || null;
+      if (!mine) {
+        if (st.teamMode) mine = res.find((r) => r.team === me.team);
+        else mine = res.find((r) => r.id === me.id);
+      }
       $('playMain').innerHTML = `<div class="screen">
         <div class="result-card ${mine && (mine.survived || (st.teamMode && mine.rank === 1)) ? 'good' : 'neutral'}">
           <div class="rc-emoji">🌈</div>
@@ -789,7 +766,7 @@
   function buildSnow(g, finished) {
     if (finished) {
       const res = g.results || [];
-      const mine = res.find((r) => r.id === g.myId);
+      const mine = g.myResult || res.find((r) => r.id === g.myId);
       $('playMain').innerHTML = `<div class="screen">
         <div class="result-card ${mine && mine.rank <= 3 ? 'good' : 'neutral'}">
           <div class="rc-emoji">${mine && mine.rank === 1 ? '🏆' : '❄️'}</div>
@@ -822,18 +799,54 @@
   }
   function updateSnowTick(f) {
     if (curId !== 'snow' || !refs.hp || !state || !state.game) return;
-    const myId = state.game.myId;
-    let mine = null, alive = 0;
-    for (const row of (f.entities || [])) {
-      const [id, hp, al] = row;
-      if (al) alive++;
-      if (id === myId) mine = { hp, al: !!al };
+    if (f.aliveCount != null) refs.alive.textContent = f.aliveCount;
+    if (f.hp != null) {
+      refs.hp.textContent = f.hp;
+      refs.fill.style.width = U.clamp(f.hp, 0, 100) + '%';
     }
-    if (mine) {
-      refs.hp.textContent = mine.hp;
-      refs.fill.style.width = U.clamp(mine.hp, 0, 100) + '%';
+  }
+
+  /** 개인 경량 tick(me:tick) — 내 진행/체력/점수만 반영 (전체 배열 없음) */
+  function onMeTick(f) {
+    if (!f || !state || !state.game) return;
+    const g = state.game;
+    const t = f.t;
+    if (t === 'rowing') {
+      if (curId !== 'rowing' || !refs.prog) return;
+      g.zoom = !!f.zoom;
+      refs.prog.textContent = (f.p || 0).toFixed(1) + 'm';
+      refs.fill.style.width = U.clamp(f.p || 0, 0, 100) + '%';
+      refs.taps.textContent = (f.taps || 0) + '회';
+      const total = f.total || g.total || 0;
+      refs.rank.textContent = f.ft != null ? `🏁 완주 ${f.rank}위 · ${U.formatTime(f.ft)}` : `${f.rank || '-'}위 / ${total}척 · ${g.zoom ? '📹 TOP 5 줌인' : '전체 시점'}`;
+    } else if (t === 'kart') {
+      if (curId !== 'kart' || !refs.prog) return;
+      const laps = f.laps || g.laps || 3, totalDist = laps * 100;
+      const pct = U.clamp((f.dist || 0) / totalDist * 100, 0, 100);
+      refs.prog.textContent = Math.round(pct) + '%';
+      refs.fill.style.width = pct + '%';
+      if (refs.lap) refs.lap.textContent = `LAP ${Math.min(laps, Math.floor((f.dist || 0) / 100) + 1)} / ${laps}`;
+      if (refs.taps) refs.taps.textContent = (f.taps || 0) + '회';
+      refs.rank.textContent = f.ft != null ? `🏁 완주 ${f.rank}위 · ${U.formatTime(f.ft)}` : `${f.rank || '-'}위 / ${f.total || g.total || 0}대`;
+    } else if (t === 'snow') {
+      g.myHp = f.hp; g.myAlive = f.alive; g.aliveCount = f.aliveCount;
+      if (curId === 'snow') {
+        if (computeSig() !== lastSig) { render(); return; }
+        updateSnowTick(f);
+      }
+    } else if (t === 'dog') {
+      if (curId !== 'dog' || !refs.my) return;
+      local.dogCalls = Math.max(local.dogCalls || 0, f.myCalls || 0);
+      refs.my.textContent = local.dogCalls;
+      if (f.total != null && refs.total) refs.total.textContent = f.total;
+      if (f.score != null && state.me) { state.me.score = f.score; updatePersistent(); }
+    } else if (t === 'balloon') {
+      if (curId !== 'balloon' || !refs.my) return;
+      if (f.myPops != null) { refs.myPops = Math.max(refs.myPops || 0, f.myPops); refs.my.textContent = refs.myPops; }
+      if (f.total != null) { refs.totalN = f.total; refs.total.textContent = refs.totalN; }
+      if (f.popped != null) { refs.popped = f.popped; refs.left.textContent = Math.max(0, (refs.totalN || 0) - refs.popped); }
+      if (f.score != null && state.me) { state.me.score = f.score; updatePersistent(); }
     }
-    refs.alive.textContent = alive;
   }
 
   /* ─────────── 🎳 BOWLING ─────────── */
@@ -914,14 +927,44 @@
     }
   }
 
-  /* ─────────── tick ─────────── */
+  /* ─────────── tick (공통 경량 요약) ─────────── */
   function onTick(frame) {
     if (!frame || !state) return;
-    if (frame.t === 'rowing') updateRowing(frame);
-    else if (frame.t === 'kart') updateKart(frame);
-    else if (frame.t === 'dog') updateDogTick(frame);
-    else if (frame.t === 'snow') updateSnowTick(frame);
-    else if (frame.t === 'ten') {
+    const g = state.game;
+    if (frame.t === 'rowing') {
+      if (g && g.id === 'rowing') {
+        if (frame.status) g.status = frame.status;
+        if (frame.countdown != null) g.countdown = frame.countdown;
+        if (frame.elapsed != null) g.elapsed = frame.elapsed;
+        if (frame.zoom != null) g.zoom = frame.zoom;
+        if (frame.total != null) g.total = frame.total;
+      }
+      updateRowing(frame);
+    } else if (frame.t === 'kart') {
+      if (g && g.id === 'kart') {
+        if (frame.status) g.status = frame.status;
+        if (frame.countdown != null) g.countdown = frame.countdown;
+        if (frame.elapsed != null) g.elapsed = frame.elapsed;
+        if (frame.laps != null) g.laps = frame.laps;
+        if (frame.total != null) g.total = frame.total;
+      }
+      updateKart(frame);
+    } else if (frame.t === 'dog') {
+      updateDogTick(frame);
+    } else if (frame.t === 'snow') {
+      if (g && g.id === 'snow') {
+        if (frame.aliveCount != null) g.aliveCount = frame.aliveCount;
+        if (frame.elapsed != null) g.elapsed = frame.elapsed;
+      }
+      if (curId === 'snow' && refs.alive) refs.alive.textContent = frame.aliveCount != null ? frame.aliveCount : '-';
+    } else if (frame.t === 'balloon') {
+      if (curId === 'balloon' && refs.my) {
+        if (frame.total != null) refs.totalN = frame.total;
+        if (frame.popped != null) refs.popped = frame.popped;
+        refs.total.textContent = refs.totalN || 0;
+        refs.left.textContent = Math.max(0, (refs.totalN || 0) - (refs.popped || 0));
+      }
+    } else if (frame.t === 'ten') {
       tenCounts.counting = frame.counting || 0; tenCounts.stopped = frame.stopped || 0;
       if (!tenCounts.total) tenCounts.total = (state.game && state.game.totalPlayers) || 0;
       updateTenCounts();
@@ -1028,12 +1071,34 @@
   }
 
   /* ─────────── socket wiring ─────────── */
+  // 서버는 공통 state와 개인화 me를 분리해서 보낸다 — 클라이언트에서 합쳐서 사용
+  const PERSONAL_GAME_KEYS = ['myRacerId', 'myRacer', 'myResult', 'meAnswer', 'meCorrect', 'meAwarded', 'meScore', 'meRank', 'myHp', 'myAlive', 'myId', 'myPops', 'meCalls', 'meStarted', 'meStopped', 'meResult', 'meChoice', 'meAlive'];
+  function pickPersonal(g) {
+    const o = {};
+    if (!g) return o;
+    for (const k of PERSONAL_GAME_KEYS) if (k in g) o[k] = g[k];
+    return o;
+  }
+  function clearPersonal(g) {
+    if (!g) return g;
+    const o = Object.assign({}, g);
+    for (const k of PERSONAL_GAME_KEYS) delete o[k];
+    return o;
+  }
+
+  socket.on('meta', (m) => { /* games 메타 (정적 목록) — 필요 시 사용 */ if (m && m.games) window.QRR.gamesMeta = m.games; });
   socket.on('connect', () => { connected = true; if (state) updatePersistent(); });
   socket.on('disconnect', () => { connected = false; if (state) updatePersistent(); });
   socket.on('state', (s) => {
     const prevGame = state && state.settings ? state.settings.game + '|' + state.phase : '';
+    const prevGameId = state && state.game ? state.game.id : null;
+    const prevMe = state ? state.me : undefined;
+    let personal = {};
+    if (state && state.game && prevGameId && s.game && s.game.id === prevGameId) personal = pickPersonal(state.game);
     serverOffset = (s.serverNow || Date.now()) - Date.now();
-    state = s; me = s.me;
+    state = s;
+    if (s.me !== undefined) { me = s.me; } else { state.me = prevMe; me = prevMe || null; }
+    if (state.game) state.game = Object.assign({}, personal, state.game);
     // reset locals on phase/game change
     const nowKey = s.settings.game + '|' + s.phase;
     if (nowKey !== prevGame) {
@@ -1042,7 +1107,15 @@
     }
     render();
   });
+  socket.on('me', (m) => {
+    if (!m || !state) return;
+    state.me = m.me || null; me = state.me;
+    if (m.game) state.game = Object.assign({}, state.game || {}, m.game);
+    else if (state.game) state.game = clearPersonal(state.game);
+    render();
+  });
   socket.on('tick', onTick);
+  socket.on('me:tick', onMeTick);
   socket.on('event', (ev) => { if (ev) onEvent(ev.name, ev.data); });
   socket.on('danmaku', showDanmaku);
   socket.on('kicked', () => {

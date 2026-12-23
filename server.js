@@ -15,25 +15,81 @@ const express = require('express');
 const { Server } = require('socket.io');
 
 const PORT = process.env.PORT || 3000;
+/** 선택적 호스트 보호 키 — 설정된 경우에만 /host HTTP + /host 소켓을 보호한다. */
+const HOST_KEY = String(process.env.HOST_KEY || '').trim();
+const HOST_COOKIE = 'qrr_host';
+const HOST_TOKEN = HOST_KEY ? crypto.createHash('sha256').update('qrr-host:' + HOST_KEY).digest('hex') : '';
+/** 끊긴 참가자의 재접속 유예 시간(ms) — 지나면 명단에서 정리 */
+const DISCONNECT_GRACE_MS = Math.max(5000, parseInt(process.env.DISCONNECT_GRACE_MS || '90000', 10) || 90000);
 
 const app = express();
 app.disable('x-powered-by');
 const server = http.createServer(app);
 const io = new Server(server, {
-  pingInterval: 10000,
-  pingTimeout: 8000,
-  maxHttpBufferSize: 1e6
+  // H1 & M5: 모바일 순간 지연·네트워크 흔들림에 견디고, 메시지 상한을 축소
+  pingInterval: 20000,
+  pingTimeout: 25000,
+  maxHttpBufferSize: 32768
 });
 const hostNsp = io.of('/host');
 const playNsp = io.of('/play');
 
 /* ───────────────────────── Static routes ───────────────────────── */
 
-app.get('/', (req, res) => res.redirect('/host'));
-app.get('/host', (req, res) => res.sendFile(path.join(__dirname, 'public', 'host.html')));
+function parseCookies(header) {
+  const out = {};
+  String(header || '').split(';').forEach((part) => {
+    const i = part.indexOf('=');
+    if (i < 0) return;
+    const k = part.slice(0, i).trim();
+    if (k) out[k] = decodeURIComponent(part.slice(i + 1).trim());
+  });
+  return out;
+}
+function hostKeyFromRequest(req) {
+  const q = req && req.query ? req.query.key : null;
+  if (q != null && String(q) === HOST_KEY) return true;
+  const cookies = parseCookies(req && req.headers ? req.headers.cookie : '');
+  return !!(cookies[HOST_COOKIE] && cookies[HOST_COOKIE] === HOST_TOKEN);
+}
+function hostSocketAuthorized(socket) {
+  if (!HOST_KEY) return true;
+  const auth = socket.handshake && socket.handshake.auth ? socket.handshake.auth.key : null;
+  const q = socket.handshake && socket.handshake.query ? socket.handshake.query.key : null;
+  if (auth != null && String(auth) === HOST_KEY) return true;
+  if (q != null && String(q) === HOST_KEY) return true;
+  const cookies = parseCookies(socket.handshake && socket.handshake.headers ? socket.handshake.headers.cookie : '');
+  return !!(cookies[HOST_COOKIE] && cookies[HOST_COOKIE] === HOST_TOKEN);
+}
+
+const LANDING_HTML = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QR 레크리에이션</title>
+<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b1020;color:#e2e8f0;font-family:system-ui,-apple-system,'Malgun Gothic',sans-serif}
+.card{width:min(420px,92vw);background:#111827;border:1px solid #334155;border-radius:20px;padding:28px;text-align:center}
+h1{font-size:22px;margin:0 0 8px}p{color:#94a3b8;margin:0 0 22px;line-height:1.5}
+a{display:block;text-decoration:none;padding:16px;border-radius:14px;font-weight:800;font-size:18px;margin-top:12px}
+.play{background:#2563eb;color:#fff}.host{background:#1e293b;color:#e2e8f0;border:1px solid #475569}
+small{display:block;margin-top:16px;color:#64748b}</style></head><body>
+<div class="card"><div style="font-size:40px">🎮</div><h1>QR 레크리에이션</h1>
+<p>행사·축제·워크숍용 실시간 무대 게임<br>관객은 아래 버튼으로 참여하세요</p>
+<a class="play" href="/play">📱 관객으로 참여하기</a>
+<a class="host" href="/host">🖥️ 진행자 / 무대 전광판</a>
+<small>진행자 화면은 행사 진행자만 사용하세요</small></div></body></html>`;
+
+app.get('/', (req, res) => { res.type('html').send(LANDING_HTML); });
+app.get('/host', (req, res) => {
+  if (!HOST_KEY) return res.sendFile(path.join(__dirname, 'public', 'host.html'));
+  if (hostKeyFromRequest(req)) {
+    res.setHeader('Set-Cookie', HOST_COOKIE + '=' + HOST_TOKEN + '; Path=/; HttpOnly; SameSite=Lax');
+    return res.sendFile(path.join(__dirname, 'public', 'host.html'));
+  }
+  res.status(403).type('html').send(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>진행자 인증</title>
+<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b1020;color:#e2e8f0;font-family:system-ui,sans-serif}.card{width:min(380px,90vw);background:#111827;border:1px solid #334155;border-radius:18px;padding:24px;text-align:center}input{width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #475569;background:#0f172a;color:#fff;font-size:16px;margin:12px 0}button{width:100%;padding:12px;border:0;border-radius:10px;background:#2563eb;color:#fff;font-weight:800;font-size:16px}</style></head>
+<body><form class="card" method="get" action="/host"><div style="font-size:34px">🔒</div><h2>진행자 인증</h2><p style="color:#94a3b8">호스트 키를 입력하세요</p><input name="key" type="password" autocomplete="off" autofocus placeholder="HOST_KEY"><button type="submit">입장</button></form></body></html>`);
+});
 app.get('/play', (req, res) => res.sendFile(path.join(__dirname, 'public', 'play.html')));
 app.use(express.static(path.join(__dirname, 'public'), { index: false }));
-app.get('/healthz', (req, res) => res.json({ ok: true, phase, game: settings.game, participants: participants.size, uptime: Math.round(process.uptime()) }));
+app.get('/healthz', (req, res) => res.json({ ok: true, phase, game: settings.game, participants: participants.size, connected: connectedCount(), uptime: Math.round(process.uptime()) }));
 
 /* ───────────────────────── Constants ───────────────────────── */
 
@@ -176,6 +232,22 @@ function uniqueNickname(nick, selfId) {
 function sortedParticipants() {
   return [...participants.values()].sort((a, b) => b.score - a.score || a.joinedAt - b.joinedAt);
 }
+/** 현재 연결된(connected === true) 참가자 수 — 유령 참가자는 게임 집계에서 제외 */
+function connectedCount() {
+  let n = 0;
+  for (const p of participants.values()) if (p.connected) n++;
+  return n;
+}
+/** 연결된 참가자만 정렬된 목록 */
+function sortedConnectedParticipants() {
+  return sortedParticipants().filter((p) => p.connected);
+}
+function playerSocket(clientId) {
+  const p = clientId ? participants.get(clientId) : null;
+  if (!p || !p.socketId) return null;
+  const s = playNsp.sockets.get(p.socketId);
+  return s && s.connected ? s : null;
+}
 function teamScores() {
   const out = [];
   for (let n = 1; n <= settings.teamCount; n++) {
@@ -224,7 +296,7 @@ function buildRaceEntities(capBots) {
     }
     return list;
   }
-  for (const p of sortedParticipants()) {
+  for (const p of sortedConnectedParticipants()) {
     list.push({ id: p.id, name: p.nickname, color: p.color, isTeam: false, isBot: false, team: null });
   }
   const cap = capBots || 10;
@@ -245,7 +317,7 @@ function buildRaceEntities(capBots) {
 function buildDrawPool() {
   const mode = settings.drawMode;
   if (mode === 'joined') {
-    const list = sortedParticipants().map((p) => p.nickname);
+    const list = sortedConnectedParticipants().map((p) => p.nickname);
     if (list.length > 0) return { pool: list.map((nm, i) => ({ id: 'j-' + i, label: nm })), note: null };
     return numbersPool('참여 중인 관객이 없어 번호 추첨으로 대체합니다.');
   }
@@ -308,15 +380,16 @@ function clearGameTimers(g) {
 /* ───────────────────────── Broadcast ───────────────────────── */
 
 function hostState() {
+  const sorted = sortedParticipants();
   return {
     phase,
     paused: phase === 'paused',
     settings: { ...settings },
     games: GAMES,
-    participants: sortedParticipants().map((p) => ({
+    participants: sorted.map((p) => ({
       id: p.id, nickname: p.nickname, team: p.team, score: p.score, color: p.color, connected: p.connected
     })),
-    scores: sortedParticipants().slice(0, 100).map((p) => ({ id: p.id, nickname: p.nickname, score: p.score, team: p.team, color: p.color, connected: p.connected })),
+    scores: sorted.slice(0, 100).map((p) => ({ id: p.id, nickname: p.nickname, score: p.score, team: p.team, color: p.color, connected: p.connected })),
     teamScores: settings.teamMode ? teamScores() : [],
     danmaku: { enabled: settings.danmaku, items: danmakuItems.slice(-40) },
     hostCount: hostSockets.size,
@@ -325,12 +398,18 @@ function hostState() {
   };
 }
 
-function playState(clientId) {
-  const p = clientId ? participants.get(clientId) : null;
+/**
+ * C1: play 공통 스냅샷 컨텍스트 — 방송 1회당 딱 1번만 계산한다.
+ * 이전에는 소켓마다 playState()를 새로 계산해 O(N² log N)이었다.
+ */
+function buildPlayContext() {
   const sorted = sortedParticipants();
-  const rank = p ? sorted.findIndex((x) => x.id === p.id) + 1 : null;
+  const rankMap = new Map();
+  for (let i = 0; i < sorted.length; i++) rankMap.set(sorted[i].id, i + 1);
+  let connected = 0;
+  for (let i = 0; i < sorted.length; i++) if (sorted[i].connected) connected++;
   const current = GAMES.find((g) => g.id === settings.game) || GAMES[0];
-  return {
+  const common = {
     phase,
     paused: phase === 'paused',
     settings: {
@@ -338,16 +417,52 @@ function playState(clientId) {
       teamCount: settings.teamCount, participantCount: settings.participantCount,
       drawMode: settings.drawMode, drawCount: settings.drawCount, prizeCount: settings.prizeCount
     },
-    games: GAMES,
     currentGame: current,
-    me: p ? { id: p.id, nickname: p.nickname, team: p.team, score: p.score, color: p.color, rank } : null,
     topScores: sorted.slice(0, 5).map((x) => ({ nickname: x.nickname, score: x.score, team: x.team, color: x.color })),
     teamScores: settings.teamMode ? teamScores().slice(0, 8) : [],
-    game: game ? game.playSnapshot(clientId) : null,
+    game: game ? game.playSnapshot() : null,
     danmakuEnabled: settings.danmaku,
-    joinedCount: participants.size,
+    joinedCount: connected,
     serverNow: Date.now()
   };
+  return { sorted, rankMap, connected, common };
+}
+
+/** 개인화 정보(내 점수/등수 + 게임별 내 상태) — 가벼운 `me` 이벤트로만 전송 */
+function buildMePayload(ctx, clientId) {
+  const p = clientId ? participants.get(clientId) : null;
+  if (!p) return { me: null, game: null };
+  const rank = ctx.rankMap.get(p.id) || null;
+  let meGame = null;
+  if (game && typeof game.meSnapshot === 'function') { try { meGame = game.meSnapshot(clientId, ctx); } catch (e) { meGame = null; } }
+  return {
+    me: { id: p.id, nickname: p.nickname, team: p.team, score: p.score, color: p.color, rank },
+    game: meGame
+  };
+}
+
+let playStateSeq = 0;
+function broadcastPlayNow() {
+  const ctx = buildPlayContext();
+  const seq = ++playStateSeq;
+  playNsp.emit('state', ctx.common);
+  for (const socket of playNsp.sockets.values()) {
+    try {
+      const payload = buildMePayload(ctx, socket.data.clientId || null);
+      payload.seq = seq;
+      socket.emit('me', payload);
+    } catch (e) { /* ignore */ }
+  }
+}
+function sendStateToSocket(socket) {
+  try {
+    const ctx = buildPlayContext();
+    const seq = ++playStateSeq;
+    socket.emit('state', ctx.common);
+    const payload = buildMePayload(ctx, socket.data.clientId || null);
+    payload.seq = seq;
+    socket.emit('me', payload);
+  } catch (e) { /* ignore */ }
 }
 
 function broadcastHost() { hostNsp.emit('state', hostState()); }
@@ -356,16 +471,48 @@ function broadcastHostThrottled(ms) {
   if (hostBcTimer) return;
   hostBcTimer = setTimeout(() => { hostBcTimer = null; try { broadcastHost(); } catch (e) { /* ignore */ } }, ms || 250);
 }
-function broadcastPlay() {
-  for (const socket of playNsp.sockets.values()) {
-    try { socket.emit('state', playState(socket.data.clientId || null)); } catch (e) { /* ignore */ }
-  }
+let playBcTimer = null;
+/** C1: 입장/퇴장 등 빈번한 상태 변화를 300ms 코얼레싱해 1,000회 방송 → 수 회로 줄인다 */
+function broadcastAllThrottled(ms) {
+  if (playBcTimer) return;
+  playBcTimer = setTimeout(() => {
+    playBcTimer = null;
+    try { broadcastHost(); } catch (e) { /* ignore */ }
+    try { broadcastPlayNow(); } catch (e) { /* ignore */ }
+  }, ms || 300);
 }
-function broadcastAll() { broadcastHost(); broadcastPlay(); }
-function emitTick(obj) { hostNsp.emit('tick', obj); playNsp.emit('tick', obj); }
-function emitEvent(name, data, toPlay) {
+function broadcastAll() { broadcastHost(); broadcastPlayNow(); }
+function broadcastPlay() { broadcastPlayNow(); }
+
+/** 공통 경량 tick — 관객에게는 volatile(느린 소켓 자동 drop) */
+function emitTick(obj) { hostNsp.emit('tick', obj); playNsp.volatile.emit('tick', obj); }
+function hostTick(obj) { hostNsp.emit('tick', obj); }
+function hostTickFull(obj) { hostNsp.emit('tick:full', obj); }
+function playTick(obj) { playNsp.volatile.emit('tick', obj); }
+function playMeTick(socket, obj) { if (socket && socket.connected) { try { socket.volatile.emit('me:tick', obj); } catch (e) { /* ignore */ } } }
+
+function emitEvent(name, data, toPlay, playData) {
   hostNsp.emit('event', { name, data });
-  if (toPlay !== false) playNsp.emit('event', { name, data });
+  if (toPlay !== false) playNsp.emit('event', { name, data: playData !== undefined ? playData : data });
+}
+function emitEventToPlayer(clientId, name, data) {
+  const s = playerSocket(clientId);
+  if (s) { try { s.emit('event', { name, data }); } catch (e) { /* ignore */ } return true; }
+  return false;
+}
+
+/* C3: 전역 탄막 토큰 버킷 — 버스트 12건 + 초당 20건 보충(1,000명이 동시에 보내도 폭주하지 않음) */
+const danmakuBucket = { tokens: 12, cap: 12, ratePerSec: 20, last: Date.now() };
+function takeDanmakuToken() {
+  const t = Date.now();
+  const elapsed = (t - danmakuBucket.last) / 1000;
+  if (elapsed > 0) {
+    danmakuBucket.tokens = Math.min(danmakuBucket.cap, danmakuBucket.tokens + elapsed * danmakuBucket.ratePerSec);
+    danmakuBucket.last = t;
+  }
+  if (danmakuBucket.tokens < 1) return false;
+  danmakuBucket.tokens -= 1;
+  return true;
 }
 function toastHost(msg, kind) { hostNsp.emit('toast', { msg, kind: kind || 'info' }); }
 function rateOk(socket, key, max, windowMs) {
@@ -385,7 +532,9 @@ function rateOk(socket, key, max, windowMs) {
 function createRowing() {
   const g = {
     id: 'rowing', timers: [], status: 'ready', countdown: 0, elapsed: 0, zoom: false,
-    racers: [], results: null, maxV: 3.5, tapPower: 0.34, botRate: [9, 12], botAcc: {}
+    racers: [], results: null, maxV: 3.5, tapPower: 0.34, botRate: [9, 12], botAcc: {},
+    _racerMap: new Map(), _resultMap: new Map(), _rankMap: new Map(), _top: [], _rankedIds: [],
+    _lastHostFull: 0, _lastPlayTick: 0, _lastMeTick: 0, _lastStandings: 0
   };
 
   g.start = function () {
@@ -394,10 +543,20 @@ function createRowing() {
     g.tapPower = g.maxV * 0.097; // equilibrium speed at ~10.3 taps/s hits the cap
     g.botRate = D.rowBot;
     g.racers = buildRaceEntities(10).map((r) => ({ ...r, progress: 0, v: 0, finishTime: null, taps: 0, rank: null }));
+    g._racerMap = new Map(g.racers.map((r) => [r.id, r]));
+    g._resultMap = new Map(); g._rankMap = new Map(); g._top = [];
+    g._rankedIds = g.racers.map((r) => r.id);
+    g._lastHostFull = 0; g._lastPlayTick = 0; g._lastMeTick = 0; g._lastStandings = 0;
     g.botAcc = {};
     g.countdown = 3.2; g.elapsed = 0; g.zoom = false; g.results = null; g.status = 'countdown';
     return true;
   };
+
+  function racerIdForClient(clientId) {
+    const p = clientId ? participants.get(clientId) : null;
+    if (!p) return null;
+    return settings.teamMode ? 'team-' + p.team : p.id;
+  }
 
   function applyTap(r) {
     if (!r || r.finishTime != null) return;
@@ -406,26 +565,68 @@ function createRowing() {
   }
   g.applyTap = applyTap;
 
-  function frame() {
-    return {
-      t: 'rowing', status: g.status,
-      countdown: Math.max(0, Math.round(g.countdown * 100) / 100),
-      elapsed: Math.round(g.elapsed), zoom: g.zoom,
-      racers: g.racers.map((r) => [r.id, round2(r.progress), round2(r.v), r.finishTime == null ? null : Math.round(r.finishTime), r.taps])
-    };
+  function refreshStandings() {
+    const ranked = g.racers.slice().sort((a, b) => {
+      const fa = a.finishTime == null ? Infinity : a.finishTime;
+      const fb = b.finishTime == null ? Infinity : b.finishTime;
+      if (fa !== fb) return fa - fb;
+      return b.progress - a.progress;
+    });
+    g._rankedIds = ranked.map((r) => r.id);
+    g._rankMap = new Map();
+    for (let i = 0; i < ranked.length; i++) g._rankMap.set(ranked[i].id, i + 1);
+    g._top = ranked.slice(0, 5).map((r) => [r.id, round2(r.progress), round2(r.v), r.finishTime == null ? null : Math.round(r.finishTime), r.taps]);
+  }
+
+  /** C2: 20fps 전원 배열 틱 제거 — 호스트 전용 전체 배열은 10fps 이하, 관객은 경량 요약(4Hz) + 개인 진행(5Hz) */
+  function pushTicks() {
+    const now = Date.now();
+    if (now - g._lastHostFull >= 100) {
+      g._lastHostFull = now;
+      hostTickFull({
+        t: 'rowing', status: g.status,
+        countdown: Math.max(0, Math.round(g.countdown * 100) / 100),
+        elapsed: Math.round(g.elapsed), zoom: g.zoom,
+        racers: g.racers.map((r) => [r.id, round2(r.progress), round2(r.v), r.finishTime == null ? null : Math.round(r.finishTime), r.taps])
+      });
+    }
+    if (now - g._lastStandings >= 200) { g._lastStandings = now; refreshStandings(); }
+    if (now - g._lastPlayTick >= 250) {
+      g._lastPlayTick = now;
+      playTick({
+        t: 'rowing', status: g.status,
+        countdown: Math.max(0, Math.round(g.countdown * 100) / 100),
+        elapsed: Math.round(g.elapsed), zoom: g.zoom, total: g.racers.length, top: g._top
+      });
+    }
+    if (now - g._lastMeTick >= 200) {
+      g._lastMeTick = now;
+      for (const socket of playNsp.sockets.values()) {
+        const cid = socket.data.clientId;
+        if (!cid) continue;
+        const r = g._racerMap.get(racerIdForClient(cid));
+        if (!r) continue;
+        playMeTick(socket, {
+          t: 'rowing', p: round2(r.progress), v: round2(r.v),
+          ft: r.finishTime == null ? null : Math.round(r.finishTime),
+          rank: g._rankMap.get(r.id) || null, taps: r.taps, total: g.racers.length, zoom: g.zoom
+        });
+      }
+    }
   }
 
   g.tick = function (dt) {
     if (g.status === 'countdown') {
       g.countdown -= dt;
       if (g.countdown <= 0) { g.countdown = 0; g.status = 'racing'; g.elapsed = 0; emitEvent('rowing:go', {}); }
-      emitTick(frame());
+      pushTicks();
       return;
     }
     if (g.status !== 'racing') return;
     g.elapsed += dt * 1000;
+    let finished = 0;
     for (const r of g.racers) {
-      if (r.finishTime != null) continue;
+      if (r.finishTime != null) { finished++; continue; }
       if (r.isBot) {
         const rate = g.botRate[0] + (g.botRate[1] - g.botRate[0]) * idFrac(r.id);
         let acc = (g.botAcc[r.id] || 0) + rate * dt;
@@ -438,12 +639,12 @@ function createRowing() {
       if (r.progress >= 100) {
         r.progress = 100;
         r.finishTime = g.elapsed;
+        finished++;
       }
     }
     g.zoom = g.elapsed >= 5000;
-    const finished = g.racers.filter((r) => r.finishTime != null).length;
     if (finished >= g.racers.length || g.elapsed > 150000) { finishRace('rowing'); return; }
-    emitTick(frame());
+    pushTicks();
   };
 
   function finishRace(kind) {
@@ -466,9 +667,12 @@ function createRowing() {
         progress: Math.round(r.progress * 10) / 10, taps: r.taps
       };
     });
+    g._resultMap = new Map(g.results.map((r) => [r.id, r]));
+    refreshStandings();
     phase = 'finished'; pausedAt = null;
     clearGameTimers(g);
-    emitEvent(kind + ':finish', { results: g.results });
+    // H2: 호스트에는 전체 결과, 관객에게는 상위 10위만(내 기록은 me로 따로 전달)
+    emitEvent(kind + ':finish', { results: g.results, total: g.results.length }, true, { results: g.results.slice(0, 10), total: g.results.length });
     broadcastAll();
   }
   g.finishRace = finishRace;
@@ -477,9 +681,7 @@ function createRowing() {
     if (g.status !== 'racing') return;
     if (type === 'row') {
       if (!rateOk(socket, 'row', 25, 1000)) return;
-      let r;
-      if (settings.teamMode) r = g.racers.find((x) => x.isTeam && x.team === p.team);
-      else r = g.racers.find((x) => x.id === p.id);
+      const r = g._racerMap.get(settings.teamMode ? 'team-' + p.team : p.id);
       if (r) applyTap(r);
     }
   };
@@ -487,9 +689,9 @@ function createRowing() {
   g.action = function (type, payload) {
     if (type === 'row') {
       if (g.status !== 'racing') { toastHost('레이스 중에만 젓기를 사용할 수 있습니다.', 'warn'); return; }
-      let r = payload && payload.racerId ? g.racers.find((x) => x.id === payload.racerId) : null;
-      if (!r) r = g.racers.find((x) => x.finishTime == null) || g.racers[0];
-      applyTap(r);
+      let r = payload && payload.racerId ? g._racerMap.get(payload.racerId) : null;
+      if (!r) r = g._racerMap.get(g._rankedIds[0]) || g.racers[0];
+      if (r) applyTap(r);
     } else if (type === 'end') {
       if (g.status === 'racing' || g.status === 'countdown') finishRace('rowing');
     }
@@ -504,13 +706,23 @@ function createRowing() {
       racers: g.racers.map(racerInfo)
     };
   };
-  g.playSnapshot = function (clientId) {
-    const p = clientId ? participants.get(clientId) : null;
+  /** 공통(전원 동일) 스냅샷 — 결과는 상위 10위까지만(H2) */
+  g.playSnapshot = function () {
     return {
       id: 'rowing', status: g.status, countdown: Math.max(0, g.countdown), elapsed: Math.round(g.elapsed),
-      zoom: g.zoom, results: g.results, racers: g.racers.map(racerInfo),
-      myRacerId: p ? (settings.teamMode ? 'team-' + p.team : p.id) : null,
-      total: g.racers.length
+      zoom: g.zoom, total: g.racers.length,
+      results: g.results ? g.results.slice(0, 10) : null,
+      resultsTotal: g.results ? g.results.length : 0
+    };
+  };
+  /** 개인화 스냅샷 — me 이벤트로만 전송 */
+  g.meSnapshot = function (clientId) {
+    const rid = racerIdForClient(clientId);
+    const r = rid ? g._racerMap.get(rid) : null;
+    return {
+      myRacerId: rid,
+      myRacer: r ? { p: round2(r.progress), v: round2(r.v), ft: r.finishTime == null ? null : Math.round(r.finishTime), taps: r.taps, rank: g._rankMap.get(r.id) || null } : null,
+      myResult: rid ? (g._resultMap.get(rid) || null) : null
     };
   };
   return g;
@@ -603,6 +815,8 @@ function createLotto() {
 const OX_CATEGORIES = { nonsense: '넌센스', history: '역사', general: '상식' };
 const OX_DIFF_POINTS = { '하': 1, '중': 2, '상': 3 };
 const OX_TIME_MS = 10000;
+/** C4: 마지막 순간 응답이 루프 지연/네트워크 지연으로 버려지지 않도록 두는 그레이스 윈도우(ms) */
+const OX_GRACE_MS = 500;
 
 /**
  * OX 퀴즈 문제 은행 — 넌센스 10 · 역사 10 · 상식 10 = 총 30문항.
@@ -664,14 +878,14 @@ function createOx() {
     id: 'ox', timers: [], status: 'ready',
     list: [], idx: -1, round: 0, questionNo: 0,
     question: '', answer: '', explain: '', difficulty: '', category: '', categoryName: '',
-    points: 0, isCustom: false, timeLimitMs: OX_TIME_MS, endsAt: null,
+    points: 0, isCustom: false, timeLimitMs: OX_TIME_MS, endsAt: null, acceptUntil: null,
     responses: {}, tally: null, correctCount: 0,
-    history: [], results: null, tickAcc: 0
+    history: [], results: null, tickAcc: 0, _lastPlayTick: 0
   };
 
   function resetCurrentFields() {
     g.question = ''; g.answer = ''; g.explain = ''; g.difficulty = ''; g.category = ''; g.categoryName = '';
-    g.points = 0; g.isCustom = false; g.timeLimitMs = OX_TIME_MS; g.endsAt = null;
+    g.points = 0; g.isCustom = false; g.timeLimitMs = OX_TIME_MS; g.endsAt = null; g.acceptUntil = null;
     g.responses = {}; g.tally = null; g.correctCount = 0; g.questionNo = 0;
   }
 
@@ -700,7 +914,7 @@ function createOx() {
     g.points = OX_DIFF_POINTS[g.difficulty] || 1;
     g.isCustom = !!item.isCustom;
     g.questionNo = item.isCustom ? 0 : (idx >= 0 ? idx + 1 : 0);
-    g.responses = {}; g.tally = null; g.correctCount = 0; g.endsAt = null;
+    g.responses = {}; g.tally = null; g.correctCount = 0; g.endsAt = null; g.acceptUntil = null;
   }
 
   function openQuestion(secOverride) {
@@ -710,11 +924,13 @@ function createOx() {
     sec = Math.max(3, Math.min(120, sec));
     g.timeLimitMs = Math.round(sec * 1000);
     g.endsAt = Date.now() + g.timeLimitMs;
-    g.responses = {}; g.tally = null; g.correctCount = 0; g.tickAcc = 0;
+    // C4: 표시 마감은 endsAt 그대로, 서버 수용과 공개는 +500ms 그레이스 윈도우
+    g.acceptUntil = g.endsAt + OX_GRACE_MS;
+    g.responses = {}; g.tally = null; g.correctCount = 0; g.tickAcc = 0; g._lastPlayTick = 0;
     g.round++;
     g.status = 'open';
     if (phase === 'finished' || phase === 'lobby') { phase = 'playing'; pausedAt = null; }
-    gLater(g.timeLimitMs, () => { if (g.status === 'open') revealOx(true); });
+    gLater(g.timeLimitMs + OX_GRACE_MS, () => { if (g.status === 'open') revealOx(true); });
     emitEvent('ox:ask', {
       round: g.round, questionNo: g.questionNo, totalQuestions: g.list.length, isCustom: g.isCustom,
       question: g.question, category: g.category, categoryName: g.categoryName,
@@ -726,7 +942,7 @@ function createOx() {
   function revealOx(auto) {
     if (g.status !== 'open') return;
     clearGameTimers(g);
-    g.status = 'revealed'; g.endsAt = null;
+    g.status = 'revealed'; g.endsAt = null; g.acceptUntil = null;
     const t = tallyNow(); g.tally = t;
     const answered = Object.keys(g.responses).length;
     let correct = 0;
@@ -748,7 +964,7 @@ function createOx() {
   function finishOx() {
     if (g.status === 'finished') return;
     clearGameTimers(g);
-    g.status = 'finished'; g.endsAt = null; phase = 'finished'; pausedAt = null;
+    g.status = 'finished'; g.endsAt = null; g.acceptUntil = null; phase = 'finished'; pausedAt = null;
     g.results = sortedParticipants().map((p, i) => ({
       rank: i + 1, id: p.id, nickname: p.nickname, team: p.team, color: p.color, score: p.score
     }));
@@ -802,16 +1018,12 @@ function createOx() {
 
   g.playAction = function (type, payload, p) {
     if (type !== 'ox:answer' || g.status !== 'open' || phase !== 'playing' || !p) return;
-    if (g.endsAt && Date.now() >= g.endsAt) return; // 10초 경과 후 잠금
+    // C4: endsAt + 그레이스 윈도우(acceptUntil)까지 수용
+    if (g.acceptUntil && Date.now() >= g.acceptUntil) return;
     const ch = payload && payload.choice === 'O' ? 'O' : (payload && payload.choice === 'X' ? 'X' : null);
     if (!ch || g.responses[p.id]) return;
     g.responses[p.id] = ch;
-    const t = tallyNow();
-    emitTick({
-      t: 'ox', status: g.status, round: g.round, questionNo: g.questionNo,
-      O: t.O, X: t.X, answered: t.O + t.X,
-      remainingMs: Math.max(0, (g.endsAt || 0) - Date.now()), timeLimitMs: g.timeLimitMs
-    });
+    // 응답 1건마다 전원 emitTick 하지 않는다 — 호스트 집계만 스로틀 갱신, 관객은 4Hz 경량 tick
     broadcastHostThrottled(100);
   };
 
@@ -820,15 +1032,21 @@ function createOx() {
     g.tickAcc += dt * 1000;
     if (g.tickAcc < 100) return;
     g.tickAcc = 0;
+    const now = Date.now();
     const t = tallyNow();
-    emitTick({
+    const frame = {
       t: 'ox', status: 'open', round: g.round, questionNo: g.questionNo,
       O: t.O, X: t.X, answered: t.O + t.X,
-      remainingMs: Math.max(0, (g.endsAt || 0) - Date.now()), timeLimitMs: g.timeLimitMs
-    });
+      remainingMs: Math.max(0, (g.endsAt || 0) - now), timeLimitMs: g.timeLimitMs
+    };
+    hostTick(frame);
+    if (now - (g._lastPlayTick || 0) >= 250) { g._lastPlayTick = now; playTick(frame); }
   };
 
-  g.onResume = function (ms) { if (g.status === 'open' && g.endsAt) g.endsAt += ms; };
+  g.onResume = function (ms) {
+    if (g.status === 'open' && g.endsAt) g.endsAt += ms;
+    if (g.status === 'open' && g.acceptUntil) g.acceptUntil += ms;
+  };
 
   g.hostSnapshot = function () {
     const liveT = g.status === 'open' ? tallyNow() : null;
@@ -843,15 +1061,12 @@ function createOx() {
       round: g.round, questionNo: g.questionNo, totalQuestions: g.list.length,
       idx: g.idx, bankTotal: OX_QUESTIONS.length,
       history: g.history.slice(-30), results: g.results, lastReveal: last,
-      totalPlayers: participants.size
+      totalPlayers: connectedCount()
     };
   };
-  g.playSnapshot = function (clientId) {
+  /** 공통(전원 동일) 스냅샷 — 개인 정오답은 meSnapshot 으로 분리 */
+  g.playSnapshot = function () {
     const revealed = g.status === 'revealed';
-    const mine = clientId ? (g.responses[clientId] || null) : null;
-    const p = clientId ? participants.get(clientId) : null;
-    const sorted = sortedParticipants();
-    const rank = p ? sorted.findIndex((x) => x.id === p.id) + 1 : null;
     const liveT = g.status === 'open' ? tallyNow() : null;
     return {
       id: 'ox', status: g.status, question: g.question,
@@ -864,14 +1079,21 @@ function createOx() {
       answer: revealed ? g.answer : null,
       explain: revealed ? g.explain : null,
       correctCount: revealed ? g.correctCount : 0,
+      totalPlayers: connectedCount(),
+      historyCount: g.history.length,
+      results: g.results ? g.results.slice(0, 10) : null
+    };
+  };
+  g.meSnapshot = function (clientId, ctx) {
+    const revealed = g.status === 'revealed';
+    const mine = clientId ? (g.responses[clientId] || null) : null;
+    const p = clientId ? participants.get(clientId) : null;
+    return {
       meAnswer: mine,
       meCorrect: revealed ? (mine ? mine === g.answer : null) : null,
       meAwarded: revealed && mine && mine === g.answer ? g.points : 0,
       meScore: p ? p.score : null,
-      meRank: rank,
-      totalPlayers: participants.size,
-      historyCount: g.history.length,
-      results: g.results ? g.results.slice(0, 10) : null
+      meRank: p && ctx ? (ctx.rankMap.get(p.id) || null) : null
     };
   };
   return g;
@@ -894,7 +1116,9 @@ function createChosung() {
   function revealChosung() {
     if (g.status !== 'open') return;
     g.status = 'revealed'; g.endsAt = null;
-    emitEvent('chosung:reveal', { answers: g.answers, winners: g.winners });
+    // M4/H2: 호스트에는 전체 정답자, 관객에게는 상위 30명만 노출
+    emitEvent('chosung:reveal', { answers: g.answers, winners: g.winners, totalWinners: g.winners.length }, true,
+      { answers: g.answers, winners: g.winners.slice(0, 30).map((w) => ({ nickname: w.nickname, answer: w.answer, rank: w.rank, color: w.color })), totalWinners: g.winners.length });
     broadcastAll();
   }
 
@@ -940,12 +1164,16 @@ function createChosung() {
       const pts = [100, 70, 50, 30, 20, 10][Math.min(rank - 1, 5)] || 10;
       const w = { id: p.id, nickname: p.nickname, team: p.team, color: p.color, answer: text, rank, elapsedMs: Math.round(elapsed), points: pts };
       g.winners.push(w); g.correctMap[p.id] = w; g.totalCorrect++; addScore(p.id, pts);
-      emitEvent('chosung:correct', w);
+      // C5: 고빈도 이벤트는 호스트 전용 + 정답자 본인에게만 개인 이벤트 전달
+      emitEvent('chosung:correct', w, false);
+      emitEventToPlayer(p.id, 'chosung:correct', w);
       broadcastHost();
     } else {
       g.wrongFeed.push({ nickname: p.nickname, text });
       if (g.wrongFeed.length > 30) g.wrongFeed.shift();
-      emitEvent('chosung:wrong', { id: p.id, nickname: p.nickname, text, total: g.wrongFeed.length });
+      const wrongData = { id: p.id, nickname: p.nickname, text, total: g.wrongFeed.length };
+      emitEvent('chosung:wrong', wrongData, false);
+      emitEventToPlayer(p.id, 'chosung:wrong', wrongData);
     }
   };
 
@@ -955,20 +1183,22 @@ function createChosung() {
     return {
       id: 'chosung', status: g.status, chosung: g.chosung, hint: g.hint, answers: g.answers,
       timeLimitMs: g.timeLimitMs, endsAt: g.endsAt, round: g.round, winners: g.winners,
-      wrongFeed: g.wrongFeed.slice(-6), totalCorrect: g.totalCorrect, totalPlayers: participants.size
+      wrongFeed: g.wrongFeed.slice(-6), totalCorrect: g.totalCorrect, totalPlayers: connectedCount()
     };
   };
-  g.playSnapshot = function (clientId) {
-    const mine = clientId ? g.correctMap[clientId] : null;
+  g.playSnapshot = function () {
     const revealed = g.status === 'revealed';
     return {
       id: 'chosung', status: g.status, chosung: g.chosung, hint: g.hint,
       timeLimitMs: g.timeLimitMs, endsAt: g.endsAt, round: g.round,
-      winners: g.winners.map((w) => ({ nickname: w.nickname, answer: w.answer, rank: w.rank, color: w.color })),
+      winners: g.winners.slice(0, 30).map((w) => ({ nickname: w.nickname, answer: w.answer, rank: w.rank, color: w.color })),
       answers: revealed ? g.answers : null,
-      meCorrect: !!mine, meRank: mine ? mine.rank : null,
-      totalPlayers: participants.size
+      totalPlayers: connectedCount()
     };
+  };
+  g.meSnapshot = function (clientId) {
+    const mine = clientId ? g.correctMap[clientId] : null;
+    return { meCorrect: !!mine, meRank: mine ? mine.rank : null };
   };
   return g;
 }
@@ -976,12 +1206,12 @@ function createChosung() {
 /* ─────────── 5. 🎈 풍선 터뜨리기 ─────────── */
 
 function createBalloon() {
-  const g = { id: 'balloon', timers: [], status: 'ready', total: 0, popped: 0, byId: {}, names: {}, points: 10, results: null };
+  const g = { id: 'balloon', timers: [], status: 'ready', total: 0, popped: 0, byId: {}, names: {}, points: 10, results: null, _resultMap: new Map(), _lastTick: 0 };
 
   g.start = function () {
     const D = DIFF[settings.difficulty];
     g.total = Math.max(10, Math.min(200, settings.participantCount * 2));
-    g.popped = 0; g.byId = {}; g.names = {}; g.points = D.balloonPoints; g.results = null;
+    g.popped = 0; g.byId = {}; g.names = {}; g.points = D.balloonPoints; g.results = null; g._resultMap = new Map(); g._lastTick = 0;
     g.status = 'playing';
     return true;
   };
@@ -996,10 +1226,12 @@ function createBalloon() {
     if (!rateOk(socket, 'balloon', 10, 1000)) return;
     g.popped++; g.byId[p.id] = (g.byId[p.id] || 0) + 1; g.names[p.id] = p.nickname;
     addScore(p.id, g.points);
+    // C5: 풍선 터뜨림은 호스트 전용 이벤트, 관객은 본인에게만 가벼운 me:tick
     emitEvent('balloon:pop', {
       popper: p.id, nickname: p.nickname, team: p.team, color: p.color,
       points: g.points, popped: g.popped, total: g.total, myPops: g.byId[p.id]
-    });
+    }, false);
+    playMeTick(socket, { t: 'balloon', myPops: g.byId[p.id], popped: g.popped, total: g.total, score: p.score });
     if (g.popped >= g.total) finishBalloon(); else broadcastHostThrottled(250);
   };
 
@@ -1007,11 +1239,20 @@ function createBalloon() {
     if (type === 'balloon:popHost') {
       if (g.status !== 'playing') return;
       g.popped++;
-      emitEvent('balloon:pop', { popper: null, nickname: '호스트', color: '#64748b', points: 0, popped: g.popped, total: g.total, host: true });
+      emitEvent('balloon:pop', { popper: null, nickname: '호스트', color: '#64748b', points: 0, popped: g.popped, total: g.total, host: true }, false);
       if (g.popped >= g.total) finishBalloon(); else broadcastHost();
     } else if (type === 'balloon:end') {
       if (g.status === 'playing') finishBalloon();
     }
+  };
+
+  /** 공통 경량 tick — 관객에게 진행 상황을 4Hz로 전달 */
+  g.tick = function () {
+    if (g.status !== 'playing') return;
+    const now = Date.now();
+    if (now - (g._lastTick || 0) < 250) return;
+    g._lastTick = now;
+    playTick({ t: 'balloon', status: g.status, popped: g.popped, total: g.total });
   };
 
   function finishBalloon() {
@@ -1022,15 +1263,19 @@ function createBalloon() {
     const results = list.map((r, i) => ({ ...r, rank: i + 1 }));
     [100, 70, 50, 30, 20, 10].forEach((pts, i) => { if (results[i]) addScore(results[i].id, pts); });
     g.results = results;
-    emitEvent('balloon:finish', { results });
+    g._resultMap = new Map(results.map((r) => [r.id, r]));
+    emitEvent('balloon:finish', { results }, true, { results: results.slice(0, 10), total: results.length });
     broadcastAll();
   }
 
   g.hostSnapshot = function () {
     return { id: 'balloon', status: g.status, total: g.total, popped: g.popped, points: g.points, top: topBy(), results: g.results };
   };
-  g.playSnapshot = function (clientId) {
-    return { id: 'balloon', status: g.status, total: g.total, popped: g.popped, myPops: (clientId && g.byId[clientId]) || 0, top: topBy(), results: g.results ? g.results.slice(0, 5) : null };
+  g.playSnapshot = function () {
+    return { id: 'balloon', status: g.status, total: g.total, popped: g.popped, top: topBy(), results: g.results ? g.results.slice(0, 5) : null };
+  };
+  g.meSnapshot = function (clientId) {
+    return { myPops: (clientId && g.byId[clientId]) || 0, myResult: clientId ? (g._resultMap.get(clientId) || null) : null };
   };
   return g;
 }
@@ -1040,12 +1285,13 @@ function createBalloon() {
 function createTen() {
   const g = {
     id: 'ten', timers: [], status: 'ready', targetMs: 10000, startedAt: null,
-    users: {}, results: null, finishedCount: 0, countingCount: 0, pauseOffsetMs: 0
+    users: {}, results: null, finishedCount: 0, countingCount: 0, pauseOffsetMs: 0,
+    _resultMap: new Map(), _lastTick: 0
   };
 
   g.start = function () {
     g.status = 'playing'; g.startedAt = Date.now(); g.users = {}; g.results = null;
-    g.finishedCount = 0; g.countingCount = 0; g.pauseOffsetMs = 0;
+    g.finishedCount = 0; g.countingCount = 0; g.pauseOffsetMs = 0; g._resultMap = new Map(); g._lastTick = 0;
     gLater(45000, () => { if (g.status === 'playing') finishTen(); });
     emitEvent('ten:start', { targetMs: g.targetMs });
     return true;
@@ -1056,7 +1302,7 @@ function createTen() {
       if (g.status !== 'playing' || g.users[p.id]) return;
       g.users[p.id] = { id: p.id, nickname: p.nickname, team: p.team, startAt: Date.now(), stopAt: null, elapsed: null };
       g.countingCount++;
-      emitTick({ t: 'ten', counting: g.countingCount, stopped: g.finishedCount, targetMs: g.targetMs });
+      // C5: 조작 1건마다 전원 tick 대신 250ms 스로틀 경량 tick으로 집계 반영
     } else if (type === 'ten:stop') {
       if (g.status !== 'playing') return;
       const u = g.users[p.id];
@@ -1064,11 +1310,20 @@ function createTen() {
       u.stopAt = Date.now();
       u.elapsed = Math.max(0, u.stopAt - u.startAt - g.pauseOffsetMs);
       g.finishedCount++;
-      emitTick({ t: 'ten', counting: g.countingCount, stopped: g.finishedCount, targetMs: g.targetMs });
-      if (participants.size > 0 && g.finishedCount >= participants.size) {
+      // H3: 자동 종료 집계는 현재 연결된 참가자 수 기준
+      const cc = connectedCount();
+      if (cc > 0 && g.finishedCount >= cc) {
         gLater(1200, () => { if (g.status === 'playing') finishTen(); });
       }
     }
+  };
+
+  g.tick = function () {
+    if (g.status !== 'playing') return;
+    const now = Date.now();
+    if (now - (g._lastTick || 0) < 250) return;
+    g._lastTick = now;
+    emitTick({ t: 'ten', counting: g.countingCount, stopped: g.finishedCount, targetMs: g.targetMs });
   };
 
   g.action = function (type) {
@@ -1093,6 +1348,7 @@ function createTen() {
       addScore(r.id, pts);
     });
     g.results = list;
+    g._resultMap = new Map(list.map((r) => [r.id, r]));
     emitEvent('ten:result', { results: list.slice(0, 5), targetMs: g.targetMs });
     broadcastAll();
   }
@@ -1102,17 +1358,21 @@ function createTen() {
   g.hostSnapshot = function () {
     return {
       id: 'ten', status: g.status, targetMs: g.targetMs, startedAt: g.startedAt,
-      counting: g.countingCount, stopped: g.finishedCount, results: g.results, totalPlayers: participants.size
+      counting: g.countingCount, stopped: g.finishedCount, results: g.results, totalPlayers: connectedCount()
     };
   };
-  g.playSnapshot = function (clientId) {
-    const u = clientId ? g.users[clientId] : null;
-    const mine = g.results && clientId ? g.results.find((r) => r.id === clientId) : null;
+  g.playSnapshot = function () {
     return {
       id: 'ten', status: g.status, targetMs: g.targetMs,
-      counting: g.countingCount, stopped: g.finishedCount, totalPlayers: participants.size,
-      meStarted: !!u, meStopped: !!(u && u.stopAt), meResult: mine || null,
+      counting: g.countingCount, stopped: g.finishedCount, totalPlayers: connectedCount(),
       results: g.status === 'finished' && g.results ? g.results.slice(0, 5) : null
+    };
+  };
+  g.meSnapshot = function (clientId) {
+    const u = clientId ? g.users[clientId] : null;
+    return {
+      meStarted: !!u, meStopped: !!(u && u.stopAt),
+      meResult: clientId ? (g._resultMap.get(clientId) || null) : null
     };
   };
   return g;
@@ -1124,8 +1384,16 @@ function createColor() {
   const g = {
     id: 'color', timers: [], status: 'ready', round: 0, maxRounds: 10,
     target: null, ink: null, activeColors: [], winMs: 4500, deadline: null,
-    choices: {}, alive: new Set(), eliminated: [], roundResults: null, results: null, teamMode: false
+    choices: {}, alive: new Set(), eliminated: [], roundResults: null, results: null, teamMode: false,
+    _resultMap: new Map(), _lastTick: 0
   };
+
+  function aliveConnectedCount() {
+    if (g.teamMode) return connectedCount();
+    let n = 0;
+    for (const p of participants.values()) if (p.connected && g.alive.has(p.id)) n++;
+    return n;
+  }
 
   g.start = function () {
     const D = DIFF[settings.difficulty];
@@ -1133,9 +1401,9 @@ function createColor() {
     g.teamMode = settings.teamMode;
     g.activeColors = COLOR_IDS.slice(0, D.colorCount);
     g.winMs = D.colorWin; g.round = 0; g.maxRounds = 10;
-    g.eliminated = []; g.roundResults = null; g.results = null; g.choices = {};
+    g.eliminated = []; g.roundResults = null; g.results = null; g.choices = {}; g._resultMap = new Map(); g._lastTick = 0;
     g.target = null; g.ink = null; g.deadline = null;
-    g.alive = new Set([...participants.values()].map((p) => p.id));
+    g.alive = new Set([...participants.values()].filter((p) => p.connected).map((p) => p.id));
     if (g.alive.size === 0) toastHost('참여 중인 관객이 없습니다. 참가자가 입장하면 게임에 반영됩니다.', 'warn');
     g.status = 'intermission';
     gLater(2000, beginRound);
@@ -1167,8 +1435,25 @@ function createColor() {
     if (!g.activeColors.includes(payload && payload.color)) return;
     if (!g.teamMode && !g.alive.has(p.id)) return;
     g.choices[p.id] = payload.color;
+    // C5: 색깔 선택 1건마다 전원 tick 하지 않는다 — g.tick의 4Hz 경량 tick으로 집계
+  };
+
+  g.tick = function () {
+    if (g.status !== 'round') return;
+    const now = Date.now();
+    if (now - (g._lastTick || 0) < 250) return;
+    g._lastTick = now;
     emitTick({ t: 'color', answered: Object.keys(g.choices).length, round: g.round });
   };
+
+  function roundResultsForPlay(rr) {
+    if (!rr) return null;
+    return {
+      round: rr.round, target: rr.target, ink: rr.ink, correct: rr.correct, wrong: rr.wrong,
+      eliminated: (rr.eliminated || []).slice(0, 10), eliminatedTotal: (rr.eliminated || []).length,
+      aliveCount: rr.aliveCount, total: rr.total, answered: rr.answered
+    };
+  }
 
   function endRound() {
     if (g.status !== 'round') return;
@@ -1176,7 +1461,8 @@ function createColor() {
     const pts = D.colorPoints;
     let correct = 0, wrong = 0;
     const newlyEliminated = [];
-    const ps = [...participants.values()];
+    // H3: 게임 진행 집계는 연결된 참가자만 기준으로 한다
+    const ps = [...participants.values()].filter((p) => p.connected);
     if (!g.teamMode) {
       for (const p of ps) {
         if (!g.alive.has(p.id)) continue;
@@ -1195,14 +1481,15 @@ function createColor() {
         else if (c) wrong++;
       }
     }
+    const aliveCountNow = aliveConnectedCount();
     g.roundResults = {
       round: g.round, target: g.target, ink: g.ink, correct, wrong, eliminated: newlyEliminated,
-      aliveCount: g.teamMode ? ps.length : g.alive.size, total: ps.length, answered: Object.keys(g.choices).length
+      aliveCount: aliveCountNow, total: ps.length, answered: Object.keys(g.choices).length
     };
     g.status = 'intermission'; g.deadline = null;
-    emitEvent('color:roundEnd', g.roundResults);
+    emitEvent('color:roundEnd', g.roundResults, true, roundResultsForPlay(g.roundResults));
     broadcastAll();
-    const left = g.teamMode ? ps.length : g.alive.size;
+    const left = aliveCountNow;
     if ((!g.teamMode && left <= 1) || g.round >= g.maxRounds) gLater(3000, () => finishColor());
     else gLater(2800, beginRound);
   }
@@ -1223,7 +1510,8 @@ function createColor() {
       list = teamScores().map((t, i) => ({ rank: i + 1, team: t.team, nickname: t.name, color: t.color, score: t.score, survived: true, outRound: null }));
     }
     g.results = list;
-    emitEvent('color:finish', { results: list });
+    g._resultMap = new Map(list.map((r) => [g.teamMode ? ('team-' + r.team) : r.id, r]));
+    emitEvent('color:finish', { results: list }, true, { results: list.slice(0, 10), total: list.length });
     broadcastAll();
   }
 
@@ -1241,19 +1529,26 @@ function createColor() {
       id: 'color', status: g.status, round: g.round, maxRounds: g.maxRounds,
       target: g.target, ink: g.ink, activeColors: g.activeColors, winMs: g.winMs, deadline: g.deadline,
       answered: Object.keys(g.choices).length, teamMode: g.teamMode,
-      aliveCount: g.teamMode ? participants.size : g.alive.size,
+      aliveCount: aliveConnectedCount(),
       eliminated: g.eliminated, roundResults: g.roundResults, results: g.results,
-      totalPlayers: participants.size
+      totalPlayers: connectedCount()
     };
   };
-  g.playSnapshot = function (clientId) {
-    const mine = clientId ? g.choices[clientId] : null;
+  g.playSnapshot = function () {
     return {
       id: 'color', status: g.status, round: g.round, maxRounds: g.maxRounds,
       target: g.target, ink: g.ink, activeColors: g.activeColors, winMs: g.winMs, deadline: g.deadline,
-      teamMode: g.teamMode, roundResults: g.roundResults, results: g.results ? g.results.slice(0, 8) : null,
+      teamMode: g.teamMode, roundResults: roundResultsForPlay(g.roundResults), results: g.results ? g.results.slice(0, 8) : null,
+      totalPlayers: connectedCount()
+    };
+  };
+  g.meSnapshot = function (clientId) {
+    const p = clientId ? participants.get(clientId) : null;
+    const mine = clientId ? g.choices[clientId] : null;
+    return {
       meAlive: g.teamMode ? true : (clientId ? g.alive.has(clientId) : false),
-      meChoice: mine || null, totalPlayers: participants.size
+      meChoice: mine || null,
+      myResult: (p && g.status === 'finished') ? (g._resultMap.get(g.teamMode ? ('team-' + p.team) : p.id) || null) : null
     };
   };
   return g;
@@ -1347,7 +1642,7 @@ function createRacing() {
 function createDog() {
   const g = {
     id: 'dog', timers: [], status: 'ready', round: 0, windowMs: 6000, endsAt: null,
-    calls: {}, names: {}, colors: {}, callTotal: 0, winner: null, results: null, lastTick: 0
+    calls: {}, names: {}, colors: {}, callTotal: 0, winner: null, results: null, lastTick: 0, _lastPlayTick: 0
   };
 
   g.start = function () {
@@ -1355,7 +1650,7 @@ function createDog() {
     clearGameTimers(g);
     g.round++; g.windowMs = D.dogSec * 1000; g.endsAt = Date.now() + g.windowMs;
     g.calls = {}; g.names = {}; g.colors = {}; g.callTotal = 0; g.winner = null; g.results = null;
-    g.status = 'calling'; g.lastTick = 0;
+    g.status = 'calling'; g.lastTick = 0; g._lastPlayTick = 0;
     emitEvent('dog:start', { round: g.round, windowMs: g.windowMs, endsAt: g.endsAt });
     gLater(g.windowMs, () => { if (g.status === 'calling') finishDog(); });
     return true;
@@ -1371,15 +1666,22 @@ function createDog() {
     if (!rateOk(socket, 'dog', 12, 1000)) return;
     g.calls[p.id] = (g.calls[p.id] || 0) + 1;
     g.names[p.id] = p.nickname; g.colors[p.id] = p.color; g.callTotal++;
+    playMeTick(socket, { t: 'dog', myCalls: g.calls[p.id], total: g.callTotal, score: p.score });
     broadcastHostThrottled(300);
   };
 
   g.tick = function (dt) {
     if (g.status !== 'calling') return;
     g.lastTick += dt * 1000;
-    if (g.lastTick < 150) return;
-    g.lastTick = 0;
-    emitTick({ t: 'dog', status: g.status, endsAt: g.endsAt, total: g.callTotal, top: topCallers(5), round: g.round });
+    const now = Date.now();
+    if (g.lastTick >= 150) {
+      g.lastTick = 0;
+      hostTick({ t: 'dog', status: g.status, endsAt: g.endsAt, total: g.callTotal, top: topCallers(5), round: g.round });
+    }
+    if (now - (g._lastPlayTick || 0) >= 250) {
+      g._lastPlayTick = now;
+      playTick({ t: 'dog', status: g.status, endsAt: g.endsAt, total: g.callTotal, top: topCallers(5), round: g.round });
+    }
   };
 
   function finishDog() {
@@ -1391,7 +1693,7 @@ function createDog() {
       let r = crypto.randomInt(total);
       for (const id of ids) { r -= g.calls[id]; if (r < 0) { winner = { id, nickname: g.names[id], color: g.colors[id], calls: g.calls[id] }; break; } }
     } else {
-      const ps = [...participants.values()];
+      const ps = [...participants.values()].filter((p) => p.connected);
       if (ps.length > 0) { const p = ps[crypto.randomInt(ps.length)]; winner = { id: p.id, nickname: p.nickname, color: p.color, calls: 0 }; }
     }
     g.winner = winner; g.endsAt = null; g.status = 'finished'; phase = 'finished'; pausedAt = null;
@@ -1406,15 +1708,17 @@ function createDog() {
   g.hostSnapshot = function () {
     return {
       id: 'dog', status: g.status, round: g.round, windowMs: g.windowMs, endsAt: g.endsAt,
-      winner: g.winner, callTotal: g.callTotal, top: topCallers(5), totalPlayers: participants.size, results: g.results
+      winner: g.winner, callTotal: g.callTotal, top: topCallers(5), totalPlayers: connectedCount(), results: g.results
     };
   };
-  g.playSnapshot = function (clientId) {
+  g.playSnapshot = function () {
     return {
       id: 'dog', status: g.status, round: g.round, windowMs: g.windowMs, endsAt: g.endsAt,
-      winner: g.winner, callTotal: g.callTotal, top: topCallers(5),
-      meCalls: (clientId && g.calls[clientId]) || 0, totalPlayers: participants.size
+      winner: g.winner, callTotal: g.callTotal, top: topCallers(5), totalPlayers: connectedCount()
     };
+  };
+  g.meSnapshot = function (clientId) {
+    return { meCalls: (clientId && g.calls[clientId]) || 0 };
   };
   return g;
 }
@@ -1424,7 +1728,9 @@ function createDog() {
 function createKart() {
   const g = {
     id: 'kart', timers: [], status: 'ready', countdown: 0, elapsed: 0, laps: 3,
-    racers: [], results: null, maxV: 10, tapPower: 0.9, botRate: [9, 12], botAcc: {}
+    racers: [], results: null, maxV: 10, tapPower: 0.9, botRate: [9, 12], botAcc: {},
+    _racerMap: new Map(), _resultMap: new Map(), _rankMap: new Map(), _top: [], _rankedIds: [],
+    _lastHostFull: 0, _lastPlayTick: 0, _lastMeTick: 0, _lastStandings: 0
   };
 
   g.start = function () {
@@ -1433,9 +1739,19 @@ function createKart() {
     g.maxV = D.kartMaxV; g.tapPower = g.maxV * 0.097; g.botRate = D.kartBot;
     g.laps = 3; g.countdown = 3.2; g.elapsed = 0; g.results = null; g.botAcc = {};
     g.racers = buildRaceEntities(10).map((r) => ({ ...r, dist: 0, lapsDone: 0, v: 0, finishTime: null, taps: 0, rank: null }));
+    g._racerMap = new Map(g.racers.map((r) => [r.id, r]));
+    g._resultMap = new Map(); g._rankMap = new Map(); g._top = [];
+    g._rankedIds = g.racers.map((r) => r.id);
+    g._lastHostFull = 0; g._lastPlayTick = 0; g._lastMeTick = 0; g._lastStandings = 0;
     g.status = 'countdown';
     return true;
   };
+
+  function racerIdForClient(clientId) {
+    const p = clientId ? participants.get(clientId) : null;
+    if (!p) return null;
+    return settings.teamMode ? 'team-' + p.team : p.id;
+  }
 
   function applyTap(r) {
     if (!r || r.finishTime != null) return;
@@ -1443,27 +1759,70 @@ function createKart() {
     r.taps++;
   }
 
-  function frame() {
-    return {
-      t: 'kart', status: g.status,
-      countdown: Math.max(0, Math.round(g.countdown * 100) / 100),
-      elapsed: Math.round(g.elapsed), laps: g.laps,
-      racers: g.racers.map((r) => [r.id, round2(r.dist), round2(r.v), r.finishTime == null ? null : Math.round(r.finishTime), r.lapsDone])
-    };
+  function refreshStandings() {
+    const ranked = g.racers.slice().sort((a, b) => {
+      const fa = a.finishTime == null ? Infinity : a.finishTime;
+      const fb = b.finishTime == null ? Infinity : b.finishTime;
+      if (fa !== fb) return fa - fb;
+      return b.dist - a.dist;
+    });
+    g._rankedIds = ranked.map((r) => r.id);
+    g._rankMap = new Map();
+    for (let i = 0; i < ranked.length; i++) g._rankMap.set(ranked[i].id, i + 1);
+    g._top = ranked.slice(0, 5).map((r) => [r.id, round2(r.dist), round2(r.v), r.finishTime == null ? null : Math.round(r.finishTime), r.lapsDone]);
+  }
+
+  /** C2: 호스트 전용 전체 배열 10fps 이하 + 관객 경량 요약(4Hz) + 개인 진행(5Hz) */
+  function pushTicks() {
+    const now = Date.now();
+    if (now - g._lastHostFull >= 100) {
+      g._lastHostFull = now;
+      hostTickFull({
+        t: 'kart', status: g.status,
+        countdown: Math.max(0, Math.round(g.countdown * 100) / 100),
+        elapsed: Math.round(g.elapsed), laps: g.laps,
+        racers: g.racers.map((r) => [r.id, round2(r.dist), round2(r.v), r.finishTime == null ? null : Math.round(r.finishTime), r.lapsDone, r.taps])
+      });
+    }
+    if (now - g._lastStandings >= 200) { g._lastStandings = now; refreshStandings(); }
+    if (now - g._lastPlayTick >= 250) {
+      g._lastPlayTick = now;
+      playTick({
+        t: 'kart', status: g.status,
+        countdown: Math.max(0, Math.round(g.countdown * 100) / 100),
+        elapsed: Math.round(g.elapsed), laps: g.laps, total: g.racers.length, top: g._top
+      });
+    }
+    if (now - g._lastMeTick >= 200) {
+      g._lastMeTick = now;
+      for (const socket of playNsp.sockets.values()) {
+        const cid = socket.data.clientId;
+        if (!cid) continue;
+        const r = g._racerMap.get(racerIdForClient(cid));
+        if (!r) continue;
+        playMeTick(socket, {
+          t: 'kart', dist: round2(r.dist), v: round2(r.v),
+          ft: r.finishTime == null ? null : Math.round(r.finishTime),
+          rank: g._rankMap.get(r.id) || null, lapsDone: r.lapsDone, taps: r.taps,
+          total: g.racers.length, laps: g.laps
+        });
+      }
+    }
   }
 
   g.tick = function (dt) {
     if (g.status === 'countdown') {
       g.countdown -= dt;
       if (g.countdown <= 0) { g.countdown = 0; g.status = 'racing'; g.elapsed = 0; emitEvent('kart:go', {}); }
-      emitTick(frame());
+      pushTicks();
       return;
     }
     if (g.status !== 'racing') return;
     g.elapsed += dt * 1000;
     const total = g.laps * 100;
+    let finished = 0;
     for (const r of g.racers) {
-      if (r.finishTime != null) continue;
+      if (r.finishTime != null) { finished++; continue; }
       if (r.isBot) {
         const rate = g.botRate[0] + (g.botRate[1] - g.botRate[0]) * idFrac(r.id);
         let acc = (g.botAcc[r.id] || 0) + rate * dt;
@@ -1474,11 +1833,10 @@ function createKart() {
       r.v *= Math.exp(-dt / 0.9);
       r.dist += r.v * dt;
       r.lapsDone = Math.min(g.laps, Math.floor(r.dist / 100));
-      if (r.dist >= total) { r.dist = total; r.lapsDone = g.laps; r.finishTime = g.elapsed; }
+      if (r.dist >= total) { r.dist = total; r.lapsDone = g.laps; r.finishTime = g.elapsed; finished++; }
     }
-    const finished = g.racers.filter((r) => r.finishTime != null).length;
     if (finished >= g.racers.length || g.elapsed > 180000) { finishKart(); return; }
-    emitTick(frame());
+    pushTicks();
   };
 
   function finishKart() {
@@ -1500,25 +1858,25 @@ function createKart() {
         dist: Math.round(r.dist * 10) / 10, lapsDone: r.lapsDone, taps: r.taps
       };
     });
-    emitEvent('kart:finish', { results: g.results });
+    g._resultMap = new Map(g.results.map((r) => [r.id, r]));
+    refreshStandings();
+    emitEvent('kart:finish', { results: g.results, total: g.results.length }, true, { results: g.results.slice(0, 10), total: g.results.length });
     broadcastAll();
   }
 
   g.playAction = function (type, payload, p, socket) {
     if (g.status !== 'racing' || type !== 'boost') return;
     if (!rateOk(socket, 'kart', 25, 1000)) return;
-    let r;
-    if (settings.teamMode) r = g.racers.find((x) => x.isTeam && x.team === p.team);
-    else r = g.racers.find((x) => x.id === p.id);
+    const r = g._racerMap.get(settings.teamMode ? 'team-' + p.team : p.id);
     if (r) applyTap(r);
   };
 
   g.action = function (type, payload) {
     if (type === 'boost') {
       if (g.status !== 'racing') { toastHost('레이스 중에만 부스트를 사용할 수 있습니다.', 'warn'); return; }
-      let r = payload && payload.racerId ? g.racers.find((x) => x.id === payload.racerId) : null;
-      if (!r) r = g.racers.find((x) => x.finishTime == null) || g.racers[0];
-      applyTap(r);
+      let r = payload && payload.racerId ? g._racerMap.get(payload.racerId) : null;
+      if (!r) r = g._racerMap.get(g._rankedIds[0]) || g.racers[0];
+      if (r) applyTap(r);
     } else if (type === 'end') {
       if (g.status === 'racing' || g.status === 'countdown') finishKart();
     }
@@ -1529,12 +1887,21 @@ function createKart() {
   g.hostSnapshot = function () {
     return { id: 'kart', status: g.status, countdown: Math.max(0, g.countdown), elapsed: Math.round(g.elapsed), laps: g.laps, maxV: g.maxV, results: g.results, racers: g.racers.map(racerInfo) };
   };
-  g.playSnapshot = function (clientId) {
-    const p = clientId ? participants.get(clientId) : null;
+  g.playSnapshot = function () {
     return {
       id: 'kart', status: g.status, countdown: Math.max(0, g.countdown), elapsed: Math.round(g.elapsed), laps: g.laps,
-      results: g.results, racers: g.racers.map(racerInfo),
-      myRacerId: p ? (settings.teamMode ? 'team-' + p.team : p.id) : null, total: g.racers.length
+      total: g.racers.length,
+      results: g.results ? g.results.slice(0, 10) : null,
+      resultsTotal: g.results ? g.results.length : 0
+    };
+  };
+  g.meSnapshot = function (clientId) {
+    const rid = racerIdForClient(clientId);
+    const r = rid ? g._racerMap.get(rid) : null;
+    return {
+      myRacerId: rid,
+      myRacer: r ? { dist: round2(r.dist), v: round2(r.v), ft: r.finishTime == null ? null : Math.round(r.finishTime), lapsDone: r.lapsDone, taps: r.taps, rank: g._rankMap.get(r.id) || null } : null,
+      myResult: rid ? (g._resultMap.get(rid) || null) : null
     };
   };
   return g;
@@ -1545,33 +1912,79 @@ function createKart() {
 function createSnow() {
   const g = {
     id: 'snow', timers: [], status: 'ready', elapsed: 0, maxTime: 80000,
-    entities: [], results: null, koOrder: [], hitCount: 0, lastTick: 0, botAcc: {}
+    entities: [], results: null, koOrder: [], hitCount: 0, lastTick: 0, botAcc: {},
+    _entMap: new Map(), _resultMap: new Map(), _aliveCount: 0,
+    _lastHostFull: 0, _lastPlayTick: 0, _lastMeTick: 0
   };
 
   g.start = function () {
     const D = DIFF[settings.difficulty];
     clearGameTimers(g);
     g.elapsed = 0; g.results = null; g.koOrder = []; g.hitCount = 0; g.lastTick = 0; g.botAcc = {};
+    g._resultMap = new Map(); g._lastHostFull = 0; g._lastPlayTick = 0; g._lastMeTick = 0;
     g.maxTime = D.snowMaxMs;
     g.entities = buildRaceEntities(8).map((e) => ({ ...e, hp: 100, maxHp: 100, alive: true, koAt: null, thrown: 0, hitDealt: 0 }));
+    g._entMap = new Map(g.entities.map((e) => [e.id, e]));
+    g._aliveCount = g.entities.length;
     g.status = 'playing';
     return true;
   };
 
+  function entIdForClient(clientId) {
+    const p = clientId ? participants.get(clientId) : null;
+    if (!p) return null;
+    return settings.teamMode ? 'team-' + p.team : p.id;
+  }
+
   function aliveList() { return g.entities.filter((e) => e.alive); }
 
-  function frame() {
-    return {
-      t: 'snow', status: g.status, elapsed: Math.round(g.elapsed),
-      entities: g.entities.map((e) => [e.id, Math.round(e.hp), e.alive ? 1 : 0])
-    };
+  /** H3/C2: 전체 배열 tick 제거 — 호스트 전용 10fps 전체, 관객은 경량 요약(4Hz) + 개인(5Hz) */
+  function pushTicks(force) {
+    const now = Date.now();
+    if (force || now - g._lastHostFull >= 100) {
+      g._lastHostFull = now;
+      hostTickFull({
+        t: 'snow', status: g.status, elapsed: Math.round(g.elapsed), maxTime: g.maxTime, aliveCount: g._aliveCount,
+        entities: g.entities.map((e) => [e.id, Math.round(e.hp), e.alive ? 1 : 0])
+      });
+    }
+    if (now - g._lastPlayTick >= 250) {
+      g._lastPlayTick = now;
+      playTick({ t: 'snow', status: g.status, elapsed: Math.round(g.elapsed), maxTime: g.maxTime, aliveCount: g._aliveCount, total: g.entities.length });
+    }
+    if (now - g._lastMeTick >= 200) {
+      g._lastMeTick = now;
+      for (const socket of playNsp.sockets.values()) {
+        const cid = socket.data.clientId;
+        if (!cid) continue;
+        const ent = g._entMap.get(entIdForClient(cid));
+        if (!ent) continue;
+        playMeTick(socket, {
+          t: 'snow', hp: Math.round(ent.hp), alive: ent.alive,
+          aliveCount: g._aliveCount, elapsed: Math.round(g.elapsed)
+        });
+      }
+    }
+  }
+
+  /** O(1) 랜덤 타겟팅 (기존 전체 filter/randChoice O(N) 제거) */
+  function pickTarget(from) {
+    if (g._aliveCount <= 1) return null;
+    const ents = g.entities;
+    const n = ents.length;
+    if (!n) return null;
+    for (let tries = 0; tries < 12; tries++) {
+      const cand = ents[crypto.randomInt(n)];
+      if (cand.alive && cand.id !== from.id) return cand;
+    }
+    for (let i = 0; i < n; i++) { const cand = ents[i]; if (cand.alive && cand.id !== from.id) return cand; }
+    return null;
   }
 
   function throwSnow(from, player) {
     if (g.status !== 'playing') return;
-    const targets = g.entities.filter((e) => e.alive && e.id !== from.id);
-    if (targets.length === 0) return;
-    const to = randChoice(targets);
+    const to = pickTarget(from);
+    if (!to) return;
     const D = DIFF[settings.difficulty];
     const dmg = D.snowDmg[0] + crypto.randomInt(D.snowDmg[1] - D.snowDmg[0] + 1);
     to.hp = Math.max(0, to.hp - dmg);
@@ -1579,11 +1992,12 @@ function createSnow() {
     if (player) addScore(player.id, 2);
     let ko = false;
     if (to.hp <= 0 && to.alive) {
-      to.alive = false; to.koAt = Math.round(g.elapsed); g.koOrder.push(to.id); ko = true;
+      to.alive = false; to.koAt = Math.round(g.elapsed); g.koOrder.push(to.id); ko = true; g._aliveCount = Math.max(0, g._aliveCount - 1);
     }
-    emitEvent('snow:hit', { from: from.id, to: to.id, dmg, hp: Math.round(to.hp), ko, koCount: g.koOrder.length, aliveCount: aliveList().length });
+    // C5: 눈싸움 타격은 호스트 전용 이벤트(무대 연출용)
+    emitEvent('snow:hit', { from: from.id, to: to.id, dmg, hp: Math.round(to.hp), ko, koCount: g.koOrder.length, aliveCount: g._aliveCount }, false);
     broadcastHostThrottled(300);
-    if (aliveList().length <= 1 && g.status === 'playing') {
+    if (g._aliveCount <= 1 && g.status === 'playing') {
       g.status = 'ending';
       gLater(1400, () => finishSnow());
     }
@@ -1600,16 +2014,13 @@ function createSnow() {
     }
     if (g.status !== 'playing') return;
     if (g.elapsed >= g.maxTime) { finishSnow(); return; }
-    g.lastTick += dt * 1000;
-    if (g.lastTick >= 100) { g.lastTick = 0; emitTick(frame()); }
+    pushTicks(false);
   };
 
   g.playAction = function (type, payload, p, socket) {
     if (type !== 'snow:throw' || g.status !== 'playing') return;
     if (!rateOk(socket, 'snow', 7, 1000)) return;
-    let ent;
-    if (settings.teamMode) ent = g.entities.find((e) => e.isTeam && e.team === p.team);
-    else ent = g.entities.find((e) => e.id === p.id);
+    const ent = g._entMap.get(settings.teamMode ? 'team-' + p.team : p.id);
     if (ent && ent.alive) throwSnow(ent, p);
   };
 
@@ -1620,10 +2031,12 @@ function createSnow() {
   function finishSnow() {
     if (g.status === 'finished') return;
     g.status = 'finished'; phase = 'finished'; pausedAt = null; clearGameTimers(g);
+    const koIdx = new Map();
+    for (let i = 0; i < g.koOrder.length; i++) koIdx.set(g.koOrder[i], i);
     const ranked = g.entities.slice().sort((a, b) => {
       if (a.alive !== b.alive) return a.alive ? -1 : 1;
       if (a.alive) return b.hp - a.hp || b.hitDealt - a.hitDealt;
-      return g.koOrder.indexOf(b.id) - g.koOrder.indexOf(a.id);
+      return (koIdx.get(b.id) || 0) - (koIdx.get(a.id) || 0);
     });
     const pts = [120, 80, 50, 30, 20, 10];
     g.results = ranked.map((e, i) => {
@@ -1634,25 +2047,31 @@ function createSnow() {
         team: e.team || null, hp: Math.round(e.hp), alive: e.alive, koAt: e.koAt, thrown: e.thrown, hitDealt: e.hitDealt
       };
     });
-    emitEvent('snow:finish', { results: g.results });
+    g._resultMap = new Map(g.results.map((r) => [r.id, r]));
+    emitEvent('snow:finish', { results: g.results, total: g.results.length }, true, { results: g.results.slice(0, 10), total: g.results.length });
     broadcastAll();
   }
 
   const entInfo = (e) => ({ id: e.id, name: e.name, color: e.color, isTeam: e.isTeam, isBot: e.isBot, team: e.team || null });
 
   g.hostSnapshot = function () {
-    return { id: 'snow', status: g.status, elapsed: Math.round(g.elapsed), maxTime: g.maxTime, results: g.results, entities: g.entities.map(entInfo) };
+    return { id: 'snow', status: g.status, elapsed: Math.round(g.elapsed), maxTime: g.maxTime, aliveCount: g._aliveCount, results: g.results, entities: g.entities.map(entInfo) };
   };
-  g.playSnapshot = function (clientId) {
-    const p = clientId ? participants.get(clientId) : null;
-    const myId = p ? (settings.teamMode ? 'team-' + p.team : p.id) : null;
-    const me = myId ? g.entities.find((e) => e.id === myId) : null;
+  g.playSnapshot = function () {
     return {
       id: 'snow', status: g.status, elapsed: Math.round(g.elapsed), maxTime: g.maxTime,
-      entities: g.entities.map(entInfo), myId,
-      myHp: me ? Math.round(me.hp) : null, myAlive: me ? me.alive : null,
-      aliveCount: g.entities.filter((e) => e.alive).length,
+      aliveCount: g._aliveCount, total: g.entities.length,
       results: g.results ? g.results.slice(0, 8) : null
+    };
+  };
+  g.meSnapshot = function (clientId) {
+    const myId = entIdForClient(clientId);
+    const me = myId ? g._entMap.get(myId) : null;
+    return {
+      myId,
+      myHp: me ? Math.round(me.hp) : null,
+      myAlive: me ? me.alive : null,
+      myResult: myId ? (g._resultMap.get(myId) || null) : null
     };
   };
   return g;
@@ -1663,7 +2082,7 @@ function createSnow() {
 function createBowling() {
   const g = {
     id: 'bowling', timers: [], status: 'ready', players: [], queue: [], qi: 0,
-    current: null, results: null, rollIntervalMs: 3000
+    current: null, results: null, rollIntervalMs: 3000, _resultMap: new Map()
   };
 
   function rollPins(max) {
@@ -1728,7 +2147,8 @@ function createBowling() {
         strike: pl.rolls[0] === 10, spare: pl.rolls.length === 2 && pl.score === 10
       };
     });
-    emitEvent('bowling:finish', { results: g.results });
+    g._resultMap = new Map(g.results.map((r) => [r.id, r]));
+    emitEvent('bowling:finish', { results: g.results }, true, { results: g.results.slice(0, 10), total: g.results.length });
     broadcastAll();
   }
 
@@ -1744,14 +2164,16 @@ function createBowling() {
       progress: { done: Math.min(g.qi, g.queue.length), total: g.queue.length }
     };
   };
-  g.playSnapshot = function (clientId) {
-    const p = clientId ? participants.get(clientId) : null;
-    const myEntId = p ? (settings.teamMode ? 'team-' + p.team : p.id) : null;
-    const mine = (g.results && myEntId) ? g.results.find((r) => r.id === myEntId) : null;
+  g.playSnapshot = function () {
     return {
       id: 'bowling', status: g.status, playerCount: g.players.length,
-      results: g.results ? g.results.slice(0, 8) : null, myResult: mine || null
+      results: g.results ? g.results.slice(0, 8) : null
     };
+  };
+  g.meSnapshot = function (clientId) {
+    const p = clientId ? participants.get(clientId) : null;
+    const myEntId = p ? (settings.teamMode ? 'team-' + p.team : p.id) : null;
+    return { myResult: (myEntId && g.status === 'finished') ? (g._resultMap.get(myEntId) || null) : null };
   };
   return g;
 }
@@ -1817,7 +2239,7 @@ function applySettings(patch) {
     structural = structural || settings.game === 'lotto' || settings.game === 'racing';
   }
   if ('namesPool' in patch && typeof patch.namesPool === 'string') {
-    const v = patch.namesPool.slice(0, 20000);
+    const v = patch.namesPool.slice(0, 5000);
     if (v !== settings.namesPool) { settings.namesPool = v; if (settings.game === 'lotto' || settings.game === 'racing') structural = true; }
   }
   if ('drawCount' in patch) {
@@ -1882,6 +2304,16 @@ function hostPause() {
 
 /* ───────────────────────── Socket: /host ───────────────────────── */
 
+// H4: HOST_KEY가 설정된 경우에만 호스트 네임스페이스에 인증 미들웨어 적용 (미설정 시 열어 둠)
+if (HOST_KEY) {
+  hostNsp.use((socket, next) => {
+    if (hostSocketAuthorized(socket)) return next();
+    const err = new Error('호스트 키가 필요합니다.');
+    err.data = { code: 'HOST_KEY_REQUIRED' };
+    return next(err);
+  });
+}
+
 hostNsp.on('connection', (socket) => {
   hostSockets.add(socket.id);
   socket.data.rl = {};
@@ -1907,6 +2339,7 @@ hostNsp.on('connection', (socket) => {
   });
 
   socket.on('host:participantsClear', () => {
+    for (const p of participants.values()) { if (p._ghostTimer) clearTimeout(p._ghostTimer); }
     participants.clear();
     for (const s of playNsp.sockets.values()) {
       s.data.clientId = null;
@@ -1930,9 +2363,25 @@ hostNsp.on('connection', (socket) => {
 
 /* ───────────────────────── Socket: /play ───────────────────────── */
 
+// H3: 끊긴 참가자는 connected=false로 표시하고, 재접속 유예(DISCONNECT_GRACE_MS)가 지나면 정리
+function scheduleGhostCleanup(cid, p) {
+  if (p._ghostTimer) clearTimeout(p._ghostTimer);
+  p._ghostTimer = setTimeout(() => {
+    p._ghostTimer = null;
+    const cur = participants.get(cid);
+    if (cur === p && !p.connected) {
+      participants.delete(cid);
+      broadcastAllThrottled(300);
+    }
+  }, DISCONNECT_GRACE_MS);
+  if (p._ghostTimer && p._ghostTimer.unref) p._ghostTimer.unref();
+}
+
 playNsp.on('connection', (socket) => {
   socket.data.rl = {};
-  socket.emit('state', playState(socket.data.clientId || null));
+  // H6: games 메타는 접속 시 `meta`로 1회만 전송 — state에는 넣지 않는다
+  socket.emit('meta', { games: GAMES });
+  sendStateToSocket(socket);
 
   socket.on('play:join', (msg, ack) => {
     const reply = (o) => { if (typeof ack === 'function') { try { ack(o); } catch (e) { /* ignore */ } } };
@@ -1943,7 +2392,10 @@ playNsp.on('connection', (socket) => {
 
       if (socket.data.clientId && socket.data.clientId !== cid) {
         const oldP = participants.get(socket.data.clientId);
-        if (oldP && oldP.socketId === socket.id) oldP.connected = false;
+        if (oldP && oldP.socketId === socket.id) {
+          oldP.connected = false; oldP.disconnectedAt = Date.now();
+          scheduleGhostCleanup(oldP.id, oldP);
+        }
       }
       let p = participants.get(cid);
       if (!p) {
@@ -1951,12 +2403,13 @@ playNsp.on('connection', (socket) => {
         p = {
           id: cid, nickname, team: null, score: 0,
           color: PALETTE[participants.size % PALETTE.length],
-          socketId: socket.id, connected: true, joinedAt: Date.now()
+          socketId: socket.id, connected: true, joinedAt: Date.now(), disconnectedAt: null, _ghostTimer: null
         };
         participants.set(cid, p);
       } else {
+        if (p._ghostTimer) { clearTimeout(p._ghostTimer); p._ghostTimer = null; }
         if (p.nickname !== nickname) p.nickname = uniqueNickname(nickname, cid);
-        p.socketId = socket.id; p.connected = true;
+        p.socketId = socket.id; p.connected = true; p.disconnectedAt = null;
       }
       if (settings.teamMode) {
         let t = Number(msg && msg.team);
@@ -1971,7 +2424,9 @@ playNsp.on('connection', (socket) => {
       if (game && game.onJoin) { try { game.onJoin(p); } catch (e) { /* ignore */ } }
       if (game && game.refreshPool && phase === 'lobby') game.refreshPool();
       reply({ ok: true, clientId: cid, nickname: p.nickname, team: p.team });
-      broadcastAll();
+      // 입장한 본인에게는 즉시 상태를 보내고, 전원 방송은 300ms 코얼레싱
+      sendStateToSocket(socket);
+      broadcastAllThrottled(300);
     } catch (e) {
       console.error('join error:', e);
       reply({ ok: false, error: '입장 중 오류가 발생했습니다.' });
@@ -1991,19 +2446,26 @@ playNsp.on('connection', (socket) => {
     const p = cid ? participants.get(cid) : null;
     if (!p || !settings.danmaku) return;
     if (!rateOk(socket, 'danmaku', 1, 650)) return;
+    // C3: 전역 토큰 버킷(초당 20건)을 통과한 것만 방송 + 관객에게는 volatile
+    if (!takeDanmakuToken()) return;
     let text = String((msg && msg.text) || '').replace(/[\r\n\t]+/g, ' ').replace(/[<>]/g, '').trim().slice(0, 60);
     if (!text) return;
-    danmakuItems.push({ id: ++danmakuSeq, text, nickname: p.nickname, color: p.color, ts: Date.now() });
+    const item = { id: ++danmakuSeq, text, nickname: p.nickname, color: p.color, ts: Date.now() };
+    danmakuItems.push(item);
     if (danmakuItems.length > 80) danmakuItems.shift();
-    hostNsp.emit('danmaku', { id: danmakuSeq, text, nickname: p.nickname, color: p.color, ts: Date.now() });
-    playNsp.emit('danmaku', { id: danmakuSeq, text, nickname: p.nickname, color: p.color, ts: Date.now() });
+    hostNsp.emit('danmaku', item);
+    playNsp.volatile.emit('danmaku', item);
   });
 
   socket.on('disconnect', () => {
     const cid = socket.data.clientId;
     if (cid) {
       const p = participants.get(cid);
-      if (p && p.socketId === socket.id) { p.connected = false; broadcastAll(); }
+      if (p && p.socketId === socket.id) {
+        p.connected = false; p.disconnectedAt = Date.now();
+        scheduleGhostCleanup(cid, p);
+        broadcastAllThrottled(300);
+      }
     }
   });
 });
@@ -2025,6 +2487,8 @@ setInterval(() => {
 server.listen(PORT, () => {
   console.log('🎮 QR 레크리에이션 서버 시작: http://localhost:' + PORT);
   console.log('   무대/관리자: /host   관객: /play');
+  if (HOST_KEY) console.log('🔒 HOST_KEY 설정됨 — /host 는 키 인증이 필요합니다.');
+  else console.log('⚠️ HOST_KEY 미설정 — /host 가 누구에게나 열려 있습니다. 운영 시 HOST_KEY 환경변수를 설정하세요.');
 });
 
 module.exports = { app, server, io };

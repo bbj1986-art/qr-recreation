@@ -4,7 +4,8 @@
 
   const Q = window.QRR, U = Q.utils, esc = U.escapeHtml;
   const $ = (id) => document.getElementById(id);
-  const socket = io('/host');
+  const HOST_KEY = (() => { try { return new URLSearchParams(location.search).get('key') || ''; } catch (e) { return ''; } })();
+  const socket = io('/host', HOST_KEY ? { auth: { key: HOST_KEY }, query: { key: HOST_KEY } } : undefined);
   let state = null;
   let stage = null, stageId = null;
   let controlsGameId = null;
@@ -654,7 +655,7 @@
 
     renderGameControls();
     renderScoreboard();
-    renderParticipants();
+    scheduleParticipantsRender();
   }
 
   function renderScoreboard() {
@@ -681,9 +682,23 @@
       els.participantList.innerHTML = '<div class="empty">QR을 스캔한 관객이 여기에 표시됩니다.</div>';
       return;
     }
-    els.participantList.innerHTML = ps.map((p) =>
+    // H7: 1,000명일 때 매 state마다 1,000행 innerHTML 재구성하지 않도록 최대 100명 + 나머지 수 표시
+    const LIMIT = 100;
+    const shown = ps.length > LIMIT ? ps.slice(0, LIMIT) : ps;
+    let html = shown.map((p) =>
       `<div class="p-row"><span class="dot" style="background:${esc(p.color)}"></span><span class="nm">${esc(p.nickname)}${p.team ? ` · ${p.team}팀` : ''}</span><span class="st ${p.connected ? 'on' : 'off'}">${p.connected ? '● 접속' : '○ 오프라인'}</span></div>`
     ).join('');
+    if (ps.length > LIMIT) html += `<div class="p-row muted">… 외 ${ps.length - LIMIT}명</div>`;
+    els.participantList.innerHTML = html;
+  }
+  let participantsTimer = null;
+  function scheduleParticipantsRender() {
+    if (participantsTimer) return;
+    participantsTimer = setTimeout(() => {
+      participantsTimer = null;
+      if (!state) return;
+      try { renderParticipants(); } catch (e) { console.error('participants render error', e); }
+    }, 400);
   }
 
   /* ─────────── Stage manager ─────────── */
@@ -713,6 +728,14 @@
       state = s;
       try { render(); } catch (e) { console.error('render error', e); }
     });
+    socket.on('connect_error', (err) => {
+      if (err && err.message) showToast('연결 실패: ' + err.message, 'error');
+    });
+    socket.on('tick:full', (frame) => {
+      if (!frame) return;
+      if (frame.t === 'snow' && frame.aliveCount != null) { snowAliveLive = frame.aliveCount; refreshControls(); }
+      if (stage && stage.tick) { try { stage.tick(frame); } catch (e) { console.error('tick:full err', e); } }
+    });
     socket.on('tick', (frame) => {
       if (!frame) return;
       if (frame.t === 'ox') {
@@ -724,8 +747,8 @@
       } else if (frame.t === 'dog' || frame.t === 'ten') {
         refreshControls();
       } else if (frame.t === 'snow') {
-        const es = frame.entities || [];
-        snowAliveLive = es.filter((e) => e[2] === 1).length;
+        if (frame.aliveCount != null) snowAliveLive = frame.aliveCount;
+        else if (Array.isArray(frame.entities)) snowAliveLive = frame.entities.filter((e) => e[2] === 1).length;
         refreshControls();
       }
       if (stage && stage.tick) { try { stage.tick(frame); } catch (e) { console.error('tick err', e); } }

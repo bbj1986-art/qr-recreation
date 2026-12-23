@@ -13,7 +13,8 @@ npm install
 npm start          # PORT 환경변수를 주면 그 포트로 (기본 3000)
 ```
 
-- 무대/관리자: `http://<서버주소>:3000/host`  (`/` 로 접속해도 `/host` 로 이동)
+- 무대/관리자: `http://<서버주소>:3000/host`  (`/` 는 관객 참여·진행자 화면으로 안내하는 안전한 진입 페이지)
+- 진행자 보호(선택): 환경변수 `HOST_KEY=<비밀키>` 를 설정하면 `/host` 페이지(`?key=` 또는 쿠키)와 `/host` 소켓 연결에 키 인증이 필요합니다. 미설정 시 기존처럼 열려 있으며 시작 로그에 안내가 출력됩니다.
 - 관객 참여: `http://<서버주소>:3000/play`
 - `/host` 상단의 **📱 QR 코드** 버튼을 누르면 현재 서버 주소 기준 `${origin}/play` 로 연결되는 **멀티블록 스타일 QR 코드**가 모달로 생성됩니다(이미지 저장·주소 복사 지원).
 - 배포가 필요하면 Render·Railway·Fly.io 등 일반 Node 웹서비스로 올리면 `process.env.PORT` 를 자동으로 사용합니다.
@@ -74,7 +75,8 @@ qr-recreation-server/
 - 네임스페이스: 관객 `/play`, 호스트 `/host` (분리된 연결)
 - 호스트 → 서버: `host:settings`(설정 부분 업데이트), `host:start`, `host:pause`(토글), `host:reset`, `host:action`(`{type, payload}` — 게임별 컨트롤), `host:scoreReset`, `host:participantsClear`, `host:danmaku`, `host:danmakuClear`
 - 관객 → 서버: `play:join`(`{clientId, nickname, team}` → ack), `play:action`(`{type, payload}` — 게임별 조작), `play:danmaku`(`{text}`)
-- 서버 → 클라이언트: `state`(전체 스냅샷, 관객별로 비밀값 제거·개인화), `tick`(게임 진행 프레임 — 조정/카트/눈싸움/강아지/10초/OX 등), `event`(연출용 이벤트), `danmaku`(응원 메시지)
+- 서버 → 클라이언트: `meta`(접속 시 게임 목록 1회), `state`(전원 공통 스냅샷 — 개인 정보 없음), `me`(개인화 정보: 내 점수/등수 + 게임별 내 상태), `tick`(공통 경량 진행 요약 — 4Hz), `me:tick`(본인 진행 상황 — 5Hz: 조정/카트/눈싸움/강아지/풍선), `tick:full`(호스트 전용 전체 배열 — 10fps 이하), `event`(연출용 이벤트 — 고빈도 조작 이벤트는 호스트 전용), `danmaku`(응원 메시지 — 전역 토큰 버킷 + volatile)
+- 1,000명 대응: 입장/퇴장 상태 방송은 300ms 코얼레싱, 결과는 상위 10위 + 본인 기록(`me`)만 관객에게 전달(전체 순위는 호스트 전용), 끊긴 참가자는 `connected=false` 후 90초(`DISCONNECT_GRACE_MS`) 뒤 정리됩니다.
 - 보안/공정성: 관객 `/play`에는 관리 이벤트가 없고, OX 정답·해설·초성 정답·눈감고 10초의 시작 시각·타이밍은 진행 중에 관객 스냅샷에서 제외됩니다(OX는 문제 시작·정답 공개 시 `ox:ask`/`ox:reveal`/`ox:next` 호스트 액션, 10초 타이머는 `tick`으로 동기화). 탭/제출/응원은 소켓별 레이트 리밋이 적용됩니다.
 
 ---

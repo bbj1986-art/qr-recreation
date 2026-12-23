@@ -13,12 +13,20 @@
     let state = null, g = null;
     let live = new Map();       // id -> {progress, v, finishTime, taps, prevV, splash}
     let order = [];             // racer info list (snapshot order)
+    let infoById = new Map();   // id -> racer info (O(1) lookup)
+    let orderIndex = new Map(); // id -> lane index (O(1))
+    let standings = [];         // racer ids sorted by current standing
+    let displayIds = [];        // lanes actually drawn when > DISPLAY_MAX
+    let displayAt = 0;
+    let displayDirty = true;
     let frame = { status: 'ready', countdown: 0, elapsed: 0, zoom: false };
     let prevStatus = 'ready';
     let zoomT = 0;
     let confetti = [];
     let podiumShown = false;
     let raf = null, lastTs = 0, time = 0;
+    const DISPLAY_MAX = 32;     // 1,000명일 때 무대에는 상위 32척만 그린다
+    let restCount = 0;
 
     const RIVER_TOP = 186, RIVER_BOT = 888, X0 = 96, X1 = 1516;
     const FLAG_COLORS = ['#ef4444', '#f59e0b', '#22c55e', '#3b82f6', '#a855f7', '#ec4899', '#06b6d4', '#f97316'];
@@ -29,6 +37,37 @@
       const ids = new Set(order.map((r) => r.id));
       for (const id of [...live.keys()]) if (!ids.has(id)) live.delete(id);
       for (const r of order) if (!live.has(r.id)) live.set(r.id, { progress: 0, v: 0, finishTime: null, taps: 0, prevV: 0, splash: 0 });
+      rebuildIndex();
+    }
+
+    function rebuildIndex() {
+      infoById = new Map();
+      orderIndex = new Map();
+      for (let i = 0; i < order.length; i++) {
+        infoById.set(order[i].id, order[i]);
+        orderIndex.set(order[i].id, i);
+      }
+      displayAt = 0; displayDirty = true;
+    }
+
+    function refreshStandings() {
+      standings = order.map((r) => r.id).sort((a, b) => {
+        const la = live.get(a) || {}, lb = live.get(b) || {};
+        const fa = la.finishTime, fb = lb.finishTime;
+        if (fa != null || fb != null) return (fa == null ? 1 : fb == null ? -1 : fa - fb);
+        return (lb.progress || 0) - (la.progress || 0);
+      });
+      // 1,000명일 때는 상위 32척만 그리되, 1.2초마다 표시 집합 갱신 (레인 점프 완화)
+      if (standings.length <= DISPLAY_MAX) {
+        if (displayIds.length !== standings.length || displayDirty) { displayIds = standings.slice(); displayDirty = false; }
+        restCount = 0;
+      } else {
+        restCount = standings.length - DISPLAY_MAX;
+        if (displayDirty || time - displayAt >= 1.2) {
+          displayAt = time; displayDirty = false;
+          displayIds = standings.slice(0, DISPLAY_MAX);
+        }
+      }
     }
 
     function applyState(s) {
@@ -40,6 +79,7 @@
         live.forEach((l) => { l.progress = 0; l.v = 0; l.finishTime = null; l.taps = 0; l.prevV = 0; l.splash = 0; });
       } else {
         order = (g.racers || []).map((r) => ({ ...r }));
+        rebuildIndex();
       }
       frame.status = g.status;
       frame.countdown = g.countdown;
@@ -48,6 +88,7 @@
       if (g.status === 'countdown' || g.status === 'ready') {
         live.forEach((l) => { l.progress = 0; l.v = 0; l.finishTime = null; l.taps = 0; l.prevV = 0; l.splash = 0; });
         zoomT = 0;
+        standings = []; displayIds = []; displayDirty = true;
       }
       if (s.phase === 'finished' && g.results) showPodium(g.results);
       else hidePodium();
@@ -119,6 +160,7 @@
           l.prevV = v;
           l.progress = p; l.v = v; l.finishTime = ft; l.taps = taps;
         }
+        if (order.length) refreshStandings();
       }
     }
 
@@ -305,7 +347,7 @@
       // boats (bottom lanes first so top lanes overlap correctly)
       for (let i = n - 1; i >= 0; i--) {
         const id = lanes[i];
-        const info = order.find((r) => r.id === id);
+        const info = infoById.get(id);
         const l = live.get(id);
         if (!info || !l) continue;
         const y = RIVER_TOP + i * laneH + laneH / 2;
@@ -499,8 +541,7 @@
         }
 
         // live leaderboard (top-left)
-        const ranked = order.map((r) => ({ r, l: live.get(r.id) || { progress: 0, finishTime: null } }))
-          .sort((a, b) => (a.l.finishTime != null || b.l.finishTime != null ? (a.l.finishTime == null ? 1 : b.l.finishTime == null ? -1 : a.l.finishTime - b.l.finishTime) : b.l.progress - a.l.progress)).slice(0, 5);
+        const ranked = standings.slice(0, 5).map((id) => ({ r: infoById.get(id) || { name: '?', color: '#94a3b8' }, l: live.get(id) || { progress: 0, finishTime: null } }));
         ctx.save();
         ctx.fillStyle = 'rgba(8,15,35,.72)';
         U.roundRect(ctx, 16, 16, 286, 44 + ranked.length * 32, 14); ctx.fill();
@@ -518,6 +559,13 @@
           ctx.textAlign = 'left';
         });
         ctx.restore();
+        if (restCount > 0) {
+          ctx.save();
+          ctx.fillStyle = 'rgba(8,15,35,.72)'; U.roundRect(ctx, 16, 76 + ranked.length * 32 + 8, 286, 34, 10); ctx.fill();
+          ctx.fillStyle = '#cbd5e1'; ctx.font = '800 15px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+          ctx.fillText(`총 ${order.length}척 중 상위 ${DISPLAY_MAX}척 표시`, 28, 76 + ranked.length * 32 + 25);
+          ctx.restore();
+        }
       }
     }
     let prevCountSec = -1;
@@ -545,25 +593,18 @@
 
       drawBackground(time);
 
-      const allIds = order.map((r) => r.id);
-      // overview
+      // overview — 1,000명일 때는 displayIds(상위 32척)만 그림
       if (zoomT < 0.999) {
-        drawView({ xMin: -5, xMax: 106, laneIds: allIds, zoom: false }, 1 - zoomT, time);
+        drawView({ xMin: -5, xMax: 106, laneIds: displayIds, zoom: false }, 1 - zoomT, time);
       }
       // zoom view: TOP 5
-      if (zoomT > 0.001 && order.length > 0) {
-        const ranked = order.map((r) => ({ r, l: live.get(r.id) || {} })).sort((a, b) => {
-          const fa = a.l.finishTime, fb = b.l.finishTime;
-          if (fa != null || fb != null) return (fa == null ? 1 : fb == null ? -1 : fa - fb);
-          return (b.l.progress || 0) - (a.l.progress || 0);
-        });
-        const top5 = ranked.slice(0, 5);
-        const rankOf = {}; ranked.forEach((x, i) => { rankOf[x.r.id] = i + 1; });
-        top5.sort((a, b) => allIds.indexOf(a.r.id) - allIds.indexOf(b.r.id));
-        const leader = Math.max(...top5.map((x) => x.l.progress || 0));
+      if (zoomT > 0.001 && standings.length > 0) {
+        const rankOf = {}; standings.forEach((id, i) => { if (i < 5) rankOf[id] = i + 1; });
+        const top5 = standings.slice(0, 5).slice().sort((a, b) => (orderIndex.get(a) || 0) - (orderIndex.get(b) || 0));
+        const leader = Math.max(...top5.map((id) => (live.get(id) || {}).progress || 0));
         const span = 58;
         let xMin = U.clamp(leader - 36, -4, 104 - span);
-        drawView({ xMin, xMax: xMin + span, laneIds: top5.map((x) => x.r.id), zoom: true, rankOf }, zoomT, time);
+        drawView({ xMin, xMax: xMin + span, laneIds: top5, zoom: true, rankOf }, zoomT, time);
       }
 
       if (frame.status !== 'ready') drawHud(time);

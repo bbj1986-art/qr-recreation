@@ -13,11 +13,17 @@
     let state = null, g = null;
     let order = [];
     let live = new Map(); // id -> {dist, v, finishTime, lapsDone, prevV, splash}
+    let infoById = new Map();
+    let standings = [];
+    let displayIds = [];
+    let displayAt = 0, displayDirty = true;
     let frame = { status: 'ready', countdown: 0, elapsed: 0, laps: 3 };
     let confetti = [];
     let podiumShown = false;
     let raf = null, lastTs = 0, time = 0;
     let prevCountSec = -1, prevStatus = 'ready';
+    const DISPLAY_MAX = 32;
+    let restCount = 0;
 
     /* ── circuit path (closed curvy oval) ── */
     const N = 720;
@@ -46,6 +52,27 @@
       const ids = new Set(order.map((r) => r.id));
       for (const id of [...live.keys()]) if (!ids.has(id)) live.delete(id);
       for (const r of order) if (!live.has(r.id)) live.set(r.id, { dist: 0, v: 0, finishTime: null, lapsDone: 0, prevV: 0, splash: 0 });
+      rebuildIndex();
+    }
+    function rebuildIndex() {
+      infoById = new Map();
+      for (const r of order) infoById.set(r.id, r);
+      displayAt = 0; displayDirty = true;
+    }
+    function refreshStandings() {
+      standings = order.map((r) => r.id).sort((a, b) => {
+        const la = live.get(a) || {}, lb = live.get(b) || {};
+        const fa = la.finishTime, fb = lb.finishTime;
+        if (fa != null || fb != null) return (fa == null ? 1 : fb == null ? -1 : fa - fb);
+        return (lb.dist || 0) - (la.dist || 0);
+      });
+      if (standings.length <= DISPLAY_MAX) {
+        if (displayDirty || displayIds.length !== standings.length) { displayIds = standings.slice(); displayDirty = false; }
+        restCount = 0;
+      } else {
+        restCount = standings.length - DISPLAY_MAX;
+        if (displayDirty || time - displayAt >= 1.2) { displayAt = time; displayDirty = false; displayIds = standings.slice(0, DISPLAY_MAX); }
+      }
     }
 
     function applyState(s) {
@@ -57,10 +84,12 @@
         live.forEach((l) => { l.dist = 0; l.v = 0; l.finishTime = null; l.lapsDone = 0; l.prevV = 0; l.splash = 0; });
       } else {
         order = (g.racers || []).map((r) => ({ ...r }));
+        rebuildIndex();
       }
       frame.status = g.status; frame.countdown = g.countdown; frame.elapsed = g.elapsed; frame.laps = g.laps || 3;
       if (g.status === 'countdown' || g.status === 'ready') {
         live.forEach((l) => { l.dist = 0; l.v = 0; l.finishTime = null; l.lapsDone = 0; l.prevV = 0; l.splash = 0; });
+        standings = []; displayIds = []; displayDirty = true;
       }
       if (s.phase === 'finished' && g.results) showPodium(g.results); else hidePodium();
       if (s.phase !== 'lobby') hideIdle();
@@ -119,6 +148,7 @@
           if (v > l.prevV + 0.45) l.splash = 1;
           l.prevV = v; l.dist = dist; l.v = v; l.finishTime = ft; l.lapsDone = lapsDone;
         }
+        if (order.length) refreshStandings();
       }
     }
 
@@ -306,8 +336,8 @@
         ctx.fillStyle = '#fde047'; ctx.font = '900 29px sans-serif'; ctx.textAlign = 'center';
         ctx.fillText(`⏱ ${(frame.elapsed / 1000).toFixed(2)}초 · ${frame.laps}랩`, W / 2, 43);
 
-        // leaderboard top-right
-        const ranked = order.map((r) => ({ r, l: live.get(r.id) || { dist: 0 } })).sort((a, b) => (a.l.finishTime != null || b.l.finishTime != null ? (a.l.finishTime == null ? 1 : b.l.finishTime == null ? -1 : a.l.finishTime - b.l.finishTime) : b.l.dist - a.l.dist)).slice(0, 5);
+        // leaderboard top-right (캐시된 순위 사용 — 매 프레임 정렬 제거)
+        const ranked = standings.slice(0, 5).map((id) => ({ r: infoById.get(id) || { name: '?', color: '#94a3b8' }, l: live.get(id) || { dist: 0 } }));
         ctx.save();
         const lw = 320, lx = W - lw - 20, ly0 = 16;
         ctx.fillStyle = 'rgba(8,15,35,.72)'; U.roundRect(ctx, lx, ly0, lw, 42 + ranked.length * 32, 14); ctx.fill();
@@ -325,6 +355,11 @@
           ctx.fillText(x.l.finishTime != null ? U.formatTime(x.l.finishTime) : `L${Math.min(frame.laps, Math.floor((x.l.dist || 0) / 100) + 1)} · ${Math.round((x.l.dist || 0) / total * 100)}%`, lx + lw - 16, yy);
         });
         ctx.restore();
+        if (restCount > 0) {
+          ctx.fillStyle = 'rgba(8,15,35,.72)'; U.roundRect(ctx, lx, ly0 + 42 + ranked.length * 32 + 6, lw, 30, 10); ctx.fill();
+          ctx.fillStyle = '#cbd5e1'; ctx.font = '800 14px sans-serif'; ctx.textAlign = 'left';
+          ctx.fillText(`총 ${order.length}대 중 상위 ${DISPLAY_MAX}대 표시`, lx + 14, ly0 + 42 + ranked.length * 32 + 22);
+        }
       }
     }
 
@@ -336,25 +371,26 @@
       drawField(time);
       drawTrack(time);
 
-      // karts
+      // karts — 1,000명일 때는 displayIds(상위 32대)만 그림. order.indexOf(O(N²)) 제거.
       const total = frame.laps * 100;
-      let leaderId = null, leaderDist = -1;
-      for (const r of order) {
-        const l = live.get(r.id) || { dist: 0, v: 0, finishTime: null, lapsDone: 0 };
-        if (l.finishTime == null && l.dist > leaderDist) { leaderDist = l.dist; leaderId = r.id; }
-      }
-      // draw non-leader first
-      for (const r of order) {
-        if (r.id === leaderId) continue;
-        const l = live.get(r.id); if (!l) continue;
+      const leaderId = standings.length ? standings[0] : null;
+      const drawList = displayIds.length ? displayIds : order.map((r) => r.id);
+      for (let i = drawList.length - 1; i >= 0; i--) {
+        const id = drawList[i];
+        if (id === leaderId) continue;
+        const info = infoById.get(id);
+        const l = live.get(id); if (!info || !l) continue;
         l.splash = Math.max(0, l.splash - dt * 2.2);
         const p = samplePath(l.dist / total);
-        drawKart(p, r, l, time, order.indexOf(r), false);
+        drawKart(p, info, l, time, i, false);
       }
-      const lr = order.find((r) => r.id === leaderId);
-      if (lr) {
-        const l = live.get(lr.id); l.splash = Math.max(0, l.splash - dt * 2.2);
-        drawKart(samplePath(l.dist / total), lr, l, time, 0, l.finishTime == null);
+      if (leaderId) {
+        const lr = infoById.get(leaderId);
+        const l = live.get(leaderId);
+        if (lr && l) {
+          l.splash = Math.max(0, l.splash - dt * 2.2);
+          drawKart(samplePath(l.dist / total), lr, l, time, 0, l.finishTime == null);
+        }
       }
 
       if (frame.status !== 'ready') drawHud(time);

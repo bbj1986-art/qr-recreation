@@ -12,9 +12,13 @@
 
     let state = null, g = null;
     let order = [];
+    let shown = [];          // 실제로 그리는 대상 (1,000명일 때는 상위 48명)
     let layout = new Map();
     let live = new Map();    // id -> {hp, alive, flash, shake, throwT}
     let elapsed = 0, maxTime = 80000, status = 'ready';
+    let aliveCount = 0, topList = [];
+    let shownAt = 0;
+    const MAX_SHOW = 48;
     let projectiles = [], particles = [], floaters = [], confetti = [];
     let flakes = [];
     let podiumShown = false, resultsShown = null;
@@ -24,16 +28,31 @@
 
     function computeLayout() {
       layout = new Map();
-      const n = order.length; if (!n) return;
+      const n = shown.length; if (!n) return;
       const cx = 800, cy = 520;
       const rx = Math.min(560, 260 + n * 12), ry = Math.min(240, 140 + n * 12);
       const s = U.clamp(11 / Math.sqrt(n + 2), 0.55, 1.35);
-      order.forEach((e, i) => {
+      shown.forEach((e, i) => {
         const ang = Math.PI + (i / n) * Math.PI * 2;
         const x = cx + Math.cos(ang) * rx;
         const y = cy + Math.sin(ang) * ry + 44;
         layout.set(e.id, { x, y, s, dir: x < cx ? 1 : -1 });
       });
+    }
+
+    function refreshShown(force) {
+      if (!order.length) { shown = []; layout = new Map(); return; }
+      if (order.length <= MAX_SHOW) {
+        if (force || shown.length !== order.length) { shown = order.slice(); computeLayout(); }
+        return;
+      }
+      if (!force && time - shownAt < 1.0 && shown.length) return;
+      shownAt = time;
+      shown = order.slice().sort((a, b) => {
+        const la = live.get(a.id) || {}, lb = live.get(b.id) || {};
+        return ((lb.alive ? 1 : 0) - (la.alive ? 1 : 0)) || ((lb.hp || 0) - (la.hp || 0));
+      }).slice(0, MAX_SHOW);
+      computeLayout();
     }
 
     function showIdle() {
@@ -82,15 +101,19 @@
       const sig = (g.entities || []).map((e) => e.id).join(',');
       if (sig !== order.map((e) => e.id).join(',')) {
         order = (g.entities || []).map((e) => ({ ...e }));
-        computeLayout();
         live = new Map();
         order.forEach((e) => live.set(e.id, { hp: 100, alive: true, flash: 0, shake: 0, throwT: 0 }));
+        aliveCount = order.length;
+        refreshShown(true);
       } else {
         order = (g.entities || []).map((e) => ({ ...e }));
+        refreshShown(false);
       }
       elapsed = g.elapsed || 0; maxTime = g.maxTime || 80000; status = g.status;
+      if (g.aliveCount != null) aliveCount = g.aliveCount;
       if (g.status === 'ready') {
         live.forEach((l) => { l.hp = 100; l.alive = true; l.flash = 0; l.shake = 0; });
+        aliveCount = order.length;
         projectiles = []; particles = []; floaters = []; confetti = [];
       }
       if (s.phase === 'finished' && g.results) {
@@ -112,6 +135,14 @@
           const l = live.get(id);
           if (l && status !== 'finished') { l.hp = hp; l.alive = !!alive; }
         }
+      }
+      if (f.aliveCount != null) aliveCount = f.aliveCount;
+      else if (Array.isArray(f.entities)) aliveCount = f.entities.filter((r) => r[2] === 1).length;
+      // 캐시된 상위 3명 (매 프레임 정렬 제거)
+      if (Array.isArray(f.entities)) {
+        topList = order.map((e) => ({ e, l: live.get(e.id) })).filter((x) => x.l)
+          .sort((a, b) => (b.l.alive - a.l.alive) || (b.l.hp - a.l.hp)).slice(0, 3);
+        refreshShown(false);
       }
     }
 
@@ -325,15 +356,14 @@
       ctx.fillText('❄️ 눈싸움', 46, 47);
 
       if (status === 'playing' || status === 'ending' || status === 'finished') {
-        const alive = order.filter((e) => { const l = live.get(e.id); return l && l.alive; }).length;
+        const alive = aliveCount;
         const left = Math.max(0, maxTime - elapsed);
         ctx.fillStyle = 'rgba(8,15,35,.75)'; U.roundRect(ctx, W / 2 - 220, 16, 440, 52, 26); ctx.fill();
         ctx.fillStyle = '#bae6fd'; ctx.font = '900 26px sans-serif'; ctx.textAlign = 'center';
         ctx.fillText(`⏱ ${(elapsed / 1000).toFixed(0)}초 / ${Math.round(maxTime / 1000)}초 · 생존 ${alive}명`, W / 2, 43);
 
-        // top 3 by hp
-        const top = order.map((e) => ({ e, l: live.get(e.id) })).filter((x) => x.l)
-          .sort((a, b) => (b.l.alive - a.l.alive) || (b.l.hp - a.l.hp)).slice(0, 3);
+        // top 3 by hp (캐시 사용)
+        const top = topList;
         const lw = 300, lx = W - lw - 20;
         ctx.fillStyle = 'rgba(8,15,35,.68)'; U.roundRect(ctx, lx, 16, lw, 44 + top.length * 30, 14); ctx.fill();
         ctx.fillStyle = '#cbd5e1'; ctx.font = '900 16px sans-serif'; ctx.textAlign = 'left';
@@ -345,6 +375,10 @@
           ctx.textAlign = 'right'; ctx.fillStyle = x.l.alive ? '#86efac' : '#94a3b8';
           ctx.fillText(x.l.alive ? `HP ${Math.round(x.l.hp)}` : 'OUT', lx + lw - 16, yy);
         });
+        if (order.length > MAX_SHOW) {
+          ctx.textAlign = 'left'; ctx.fillStyle = '#cbd5e1'; ctx.font = '800 14px sans-serif';
+          ctx.fillText(`총 ${order.length}명 중 상위 ${MAX_SHOW}명 표시`, lx + 16, 58 + top.length * 30);
+        }
       }
     }
 
@@ -381,7 +415,8 @@
 
       drawWinter(time);
 
-      for (const e of order) {
+      // 1,000명일 때는 상위 MAX_SHOW명만 그림
+      for (const e of shown) {
         const l = live.get(e.id);
         if (l) drawSnowman(e, l, time);
       }
