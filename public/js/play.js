@@ -174,7 +174,7 @@
         <div class="join-error" id="joinError"></div>
         <button class="join-btn" id="joinBtn" type="button">참여하기 ${Q.icon('send')}</button>
       </div>
-      <div class="muted">${st.teamMode ? `단체전 · ${st.teamCount}팀` : '개인전'} · ${esc(state.currentGame.emoji)} ${esc(state.currentGame.name)}</div>
+      <div class="muted">${st.teamMode ? `단체전 · ${st.teamCount}팀` : '개인전'} · ${Q.gameIcon(state.currentGame.id)} ${esc(state.currentGame.name)}</div>
     </div>`;
     const doJoin = () => {
       const nickEl = $('joinNick');
@@ -466,7 +466,7 @@
         </div>
         <div class="ox-timer-side">
           <div class="timer-line"><div class="timer-fill" id="oxTimer"></div></div>
-          <div class="muted">초 읽기 바 — 남은 시간이 3초 이하가 되면 링이 주황→빨강으로 바뀝니다</div>
+          <div class="muted">링이 3초 이하 주황 · 1초 이하 빨강으로 바뀝니다</div>
         </div>
       </div>
       <div class="ox-buttons">
@@ -679,7 +679,7 @@
         </div>
         <div class="ox-timer-side">
           <div class="timer-line"><div class="timer-fill" id="csTimer"></div></div>
-          <div class="muted">빠를수록 높은 점수 — 링이 3초 이하에서 주황→빨강으로 바뀝니다</div>
+          <div class="muted">빠를수록 고득점 · 링이 3초 이하 주황 · 1초 이하 빨강</div>
         </div>
       </div>
       <form class="cs-form ${locked ? 'locked' : ''}" id="csForm" autocomplete="off">

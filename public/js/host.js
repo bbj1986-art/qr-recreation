@@ -285,7 +285,7 @@
             <label><span class="gc-label">순서</span>
               <select class="gc-select" id="oxShuffle">
                 <option value="0">기본 순서</option>
-                <option value="1">🔀 섞기</option>
+                <option value="1">섞기</option>
               </select>
             </label>
           </div>
@@ -297,7 +297,7 @@
           </div>
           <div class="gc-status" id="gcStatus"></div>
           <details class="ox-custom" style="margin-top:8px">
-            <summary class="gc-label" style="cursor:pointer">✏️ 직접 문제 출제 (선택)</summary>
+            <summary class="gc-label" style="cursor:pointer">직접 문제 출제 (선택)</summary>
             <label style="display:block;margin-top:6px"><span class="gc-label">문제</span><textarea class="gc-textarea" id="oxQuestion" rows="2" placeholder="예: 대한민국의 수도는 서울이다."></textarea></label>
             <div class="gc-grid2" style="margin-top:6px">
               <div><span class="gc-label">정답</span>
@@ -408,7 +408,7 @@
             <label><span class="gc-label">순서</span>
               <select class="gc-select" id="csShuffle">
                 <option value="0">기본 순서</option>
-                <option value="1">🔀 섞기</option>
+                <option value="1">섞기</option>
               </select>
             </label>
             <label><span class="gc-label">제한 시간(초) <em>기본 10</em></span>
@@ -426,7 +426,7 @@
           <div class="gc-status" id="gcStatus"></div>
           <div class="gc-feed" id="csFeed"></div>
           <details class="ox-custom" style="margin-top:8px">
-            <summary class="gc-label" style="cursor:pointer">✏️ 직접 문제 출제 (선택)</summary>
+            <summary class="gc-label" style="cursor:pointer">직접 문제 출제 (선택)</summary>
             <div class="gc-grid2" style="margin-top:6px">
               <label><span class="gc-label">초성</span><input class="gc-input" id="csChosung" placeholder="예: ㄷㅎㅁㄱ"></label>
               <label><span class="gc-label">정답 <em>쉼표로 여러 정답 허용</em></span><input class="gc-input" id="csAnswers" placeholder="예: 대한민국"></label>
