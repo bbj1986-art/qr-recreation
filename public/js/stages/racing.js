@@ -35,7 +35,7 @@
       if (anim) return;
       if (ui.querySelector('.stage-title-idle')) return;
       ui.innerHTML = `<div class="stage-title-idle">
-        <div class="sti-emoji">🏇</div>
+        <div class="sti-emoji">${Q.gameIcon('racing')}</div>
         <div class="sti-name">경품 달리기 추첨</div>
         <div class="sti-desc">후보들이 트랙을 질주! 가장 먼저 결승선을 끊는 사람이 경품 당첨!</div>
         <div class="sti-hint">▶ 시작을 누르면 달리기가 시작됩니다</div>
@@ -92,19 +92,19 @@
     function drawStadium(t) {
       // evening sky / stadium backdrop
       const bg = ctx.createLinearGradient(0, 0, 0, TRACK_TOP + 30);
-      bg.addColorStop(0, '#0b1030'); bg.addColorStop(0.6, '#1e1b4b'); bg.addColorStop(1, '#312e81');
+      bg.addColorStop(0, '#05070D'); bg.addColorStop(0.6, '#0B1030'); bg.addColorStop(1, '#1B1046');
       ctx.fillStyle = bg; ctx.fillRect(0, 0, W, TRACK_TOP + 30);
       // floodlights
       for (let i = 0; i < 6; i++) {
         const lx = 130 + i * 270, ly = 26;
-        ctx.fillStyle = '#e2e8f0'; U.roundRect(ctx, lx - 34, ly - 10, 68, 18, 6); ctx.fill();
+        ctx.fillStyle = '#7DF3FF'; U.roundRect(ctx, lx - 34, ly - 10, 68, 18, 6); ctx.fill();
         const beam = ctx.createLinearGradient(lx, ly, lx, TRACK_TOP + 140);
-        beam.addColorStop(0, 'rgba(254,249,195,.22)'); beam.addColorStop(1, 'rgba(254,249,195,0)');
+        beam.addColorStop(0, 'rgba(0,240,255,.18)'); beam.addColorStop(1, 'rgba(0,240,255,0)');
         ctx.fillStyle = beam;
         ctx.beginPath(); ctx.moveTo(lx - 30, ly + 8); ctx.lineTo(lx + 30, ly + 8); ctx.lineTo(lx + 150, TRACK_TOP + 140); ctx.lineTo(lx - 150, TRACK_TOP + 140); ctx.closePath(); ctx.fill();
       }
       // grandstand
-      ctx.fillStyle = '#1e293b';
+      ctx.fillStyle = '#0A0F1E';
       ctx.beginPath(); ctx.moveTo(0, TRACK_TOP - 20); ctx.lineTo(0, 150); ctx.lineTo(W, 120); ctx.lineTo(W, TRACK_TOP - 20); ctx.closePath(); ctx.fill();
       // crowd dots
       for (let r = 0; r < 4; r++) {
@@ -118,19 +118,19 @@
       }
       ctx.globalAlpha = 1;
       // rail
-      ctx.fillStyle = '#94a3b8'; ctx.fillRect(0, TRACK_TOP - 24, W, 8);
+      ctx.fillStyle = 'rgba(0,240,255,.75)'; ctx.fillRect(0, TRACK_TOP - 24, W, 8);
       // track
       const tr = ctx.createLinearGradient(0, TRACK_TOP, 0, TRACK_BOT);
-      tr.addColorStop(0, '#ea580c'); tr.addColorStop(0.5, '#c2410c'); tr.addColorStop(1, '#9a3412');
+      tr.addColorStop(0, '#1C1148'); tr.addColorStop(0.5, '#120B30'); tr.addColorStop(1, '#0A0818');
       ctx.fillStyle = tr; ctx.fillRect(0, TRACK_TOP, W, TRACK_BOT - TRACK_TOP);
       // bottom apron
-      ctx.fillStyle = '#166534'; ctx.fillRect(0, TRACK_BOT, W, H - TRACK_BOT + 20);
+      ctx.fillStyle = '#070C18'; ctx.fillRect(0, TRACK_BOT, W, H - TRACK_BOT + 20);
     }
 
     function drawTrackMarks(t) {
       const n = Math.max(1, anim ? anim.lanes.length : 8);
       const laneH = (TRACK_BOT - TRACK_TOP) / n;
-      ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(0,240,255,.35)'; ctx.lineWidth = 3;
       for (let i = 0; i <= n; i++) {
         const y = TRACK_TOP + i * laneH;
         ctx.beginPath(); ctx.moveTo(START_X - 60, y); ctx.lineTo(FINISH_X + 80, y); ctx.stroke();
@@ -143,7 +143,7 @@
         if (m > 0 && m < 5) ctx.fillText(m * 20 + 'm', x, TRACK_BOT + 8);
       }
       // start posts
-      ctx.fillStyle = '#f8fafc'; ctx.fillRect(START_X - 6, TRACK_TOP - 4, 6, TRACK_BOT - TRACK_TOP + 8);
+      ctx.fillStyle = '#00F0FF'; ctx.fillRect(START_X - 6, TRACK_TOP - 4, 6, TRACK_BOT - TRACK_TOP + 8);
       // finish line checkered
       const cell = Math.max(8, Math.min(16, laneH / 4));
       for (let y = TRACK_TOP; y < TRACK_BOT; y += cell) {
@@ -156,9 +156,9 @@
       ctx.fillStyle = '#f8fafc';
       ctx.fillRect(FINISH_X - 4, TRACK_TOP - 62, 8, TRACK_BOT - TRACK_TOP + 62);
       ctx.fillRect(FINISH_X + 30, TRACK_TOP - 62, 8, TRACK_BOT - TRACK_TOP + 62);
-      ctx.fillStyle = '#0f172a'; U.roundRect(ctx, FINISH_X - 96, TRACK_TOP - 92, 232, 44, 10); ctx.fill();
+      ctx.fillStyle = '#0E1424'; U.roundRect(ctx, FINISH_X - 96, TRACK_TOP - 92, 232, 44, 10); ctx.fill();
       ctx.strokeStyle = '#facc15'; ctx.lineWidth = 3; U.roundRect(ctx, FINISH_X - 96, TRACK_TOP - 92, 232, 44, 10); ctx.stroke();
-      ctx.fillStyle = '#facc15'; ctx.font = '900 26px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#00F0FF'; ctx.font = '900 26px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText('🏁 FINISH', FINISH_X + 20, TRACK_TOP - 69);
       // ribbon (breaks once winners finish)
       const broken = anim && anim.lanes.some((l) => l.isWinner && anim.t >= l.finishAt);
@@ -260,7 +260,7 @@
       if (!anim) return;
       ctx.fillStyle = 'rgba(8,15,35,.72)'; U.roundRect(ctx, 24, 20, 360, 52, 26); ctx.fill();
       ctx.strokeStyle = 'rgba(250,204,21,.6)'; ctx.lineWidth = 2; U.roundRect(ctx, 24, 20, 360, 52, 26); ctx.stroke();
-      ctx.fillStyle = '#fde047'; ctx.font = '900 26px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#7DF3FF'; ctx.font = '900 26px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
       ctx.fillText(`🏇 경품 달리기 · ${anim.round}회차`, 46, 47);
 
       if (g) {

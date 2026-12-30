@@ -26,7 +26,7 @@
 
     function buildIdle() {
       ui.innerHTML = `<div class="stage-title-idle">
-        <div class="sti-emoji">🙈</div>
+        <div class="sti-emoji">${Q.gameIcon('ten')}</div>
         <div class="sti-name">눈감고 10초</div>
         <div class="sti-desc">눈을 감고 마음속으로 10초를 세어 멈춘다! 오차가 적을수록 승리</div>
         <div class="sti-hint">▶ 시작을 누르면 관객의 도전이 시작됩니다</div>
@@ -42,7 +42,7 @@
         <div class="ten-title">눈을 감고 <span data-n>10</span>초를 세어보세요!</div>
         <div class="ten-pulse">
           <div class="ten-ring"></div><div class="ten-ring"></div><div class="ten-ring"></div>
-          <div class="ten-emoji">🙈</div>
+          <div class="ten-emoji">${Q.icon('ten')}</div>
         </div>
         <div class="ten-sub">마음속으로 세고, 정확하다 싶을 때<br>스마트폰의 <b>[멈춤!]</b> 버튼을 누르세요</div>
         <div class="ten-counts" data-counts></div>
@@ -58,7 +58,7 @@
     function buildResults(results) {
       if (!results || results.length === 0) {
         ui.innerHTML = `<div class="stage-title-idle">
-          <div class="sti-emoji">😅</div>
+          <div class="sti-emoji">${Q.icon('target')}</div>
           <div class="sti-name">기록한 참가자가 없어요</div>
           <div class="sti-desc">관객이 /play에서 [시작] → [멈춤]을 누르면 기록이 남습니다</div>
         </div>`;
@@ -71,7 +71,7 @@
       }));
       const rest = results.slice(3, 8).map((r) => `${r.rank}위 ${U.escapeHtml(r.nickname)} ${(r.elapsedMs / 1000).toFixed(3)}초(오차 ${r.diffMs}ms)`).join(' · ');
       ui.innerHTML = U.podiumHtml({
-        title: '🎯 눈감고 10초 — 결과 발표!',
+        title: '눈감고 10초 — 결과 발표!',
         subtitle: `목표 ${(g ? g.targetMs / 1000 : 10).toFixed(0)}.00초 · 가장 정확한 사람은?`,
         top
       }) + (rest ? `<div class="ten-rest">${rest}</div>` : '');

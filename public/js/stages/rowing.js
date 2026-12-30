@@ -29,7 +29,7 @@
     let restCount = 0;
 
     const RIVER_TOP = 186, RIVER_BOT = 888, X0 = 96, X1 = 1516;
-    const FLAG_COLORS = ['#ef4444', '#f59e0b', '#22c55e', '#3b82f6', '#a855f7', '#ec4899', '#06b6d4', '#f97316'];
+    const FLAG_COLORS = ['#00F0FF', '#8B5CF6', '#A855F7', '#22D3EE', '#F472B6', '#FFB800', '#34D399', '#60A5FA'];
 
     /* ── data ── */
     function syncRacers(snap) {
@@ -100,7 +100,7 @@
       if (ui.querySelector('[data-podium]')) return;
       if (ui.querySelector('.stage-title-idle')) return;
       ui.innerHTML = `<div class="stage-title-idle">
-        <div class="sti-emoji">🚣</div>
+        <div class="sti-emoji">${Q.gameIcon('rowing')}</div>
         <div class="sti-name">조정 광클 배틀</div>
         <div class="sti-desc">관객은 /play 화면을 두드려 배를 젓습니다 · 100m 선착순!</div>
         <div class="sti-hint">▶ 시작을 누르면 3초 카운트다운 후 출발</div>
@@ -118,9 +118,9 @@
         detail: r.finishTime != null ? U.formatTime(r.finishTime) : '미완주'
       }));
       ui.innerHTML = U.podiumHtml({
-        title: '🚣 조정 레이스 결과',
+        title: '조정 레이스 결과',
         subtitle: `100m · ${state.settings.teamMode ? '단체전' : '개인전'} · 난이도 ${diffLabel}`,
-        top, fullLabel: '📋 전체 순위 보기'
+        top, fullLabel: '전체 순위 보기'
       });
       const btn = ui.querySelector('[data-podium-full]');
       if (btn) btn.onclick = () => openFullRanking(results);
@@ -135,14 +135,14 @@
     }
 
     function openFullRanking(results) {
-      const medal = (r) => r === 1 ? '🥇' : r === 2 ? '🥈' : r === 3 ? '🥉' : r;
+      const medal = (r) => String(r);
       const rows = results.map((r) =>
         `<tr class="${r.rank <= 3 ? 'top' : ''}"><td class="r-rank">${medal(r.rank)}</td>` +
         `<td><span class="r-color" style="background:${U.escapeHtml(r.color)}"></span>${U.escapeHtml(r.name)}${r.isTeam ? ' <small>(팀)</small>' : ''}${r.isBot ? ' <small>(AI)</small>' : ''}</td>` +
         `<td>${r.finishTime != null ? U.formatTime(r.finishTime) : `미완주 (${r.progress}m)`}</td>` +
         `<td class="r-num">${r.taps}회</td></tr>`
       ).join('');
-      host.showRankModal('📋 조정 레이스 전체 순위',
+      host.showRankModal('조정 레이스 전체 순위',
         `<table class="rank-table"><thead><tr><th>순위</th><th>참가자</th><th>기록</th><th style="text-align:right">광클 수</th></tr></thead><tbody>${rows}</tbody></table>`);
     }
 
@@ -186,32 +186,32 @@
     function drawBackground(t) {
       // sky
       let sky = ctx.createLinearGradient(0, 0, 0, RIVER_TOP + 40);
-      sky.addColorStop(0, '#38bdf8'); sky.addColorStop(0.65, '#bae6fd'); sky.addColorStop(1, '#e0f2fe');
+      sky.addColorStop(0, '#05070D'); sky.addColorStop(0.6, '#0B1030'); sky.addColorStop(1, '#1B1046');
       ctx.fillStyle = sky; ctx.fillRect(0, 0, W, RIVER_TOP + 40);
       // sun
       const sunX = 1400, sunY = 78;
       const glow = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, 130);
-      glow.addColorStop(0, 'rgba(255,247,200,.95)'); glow.addColorStop(0.35, 'rgba(255,236,150,.55)'); glow.addColorStop(1, 'rgba(255,236,150,0)');
-      ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(sunX, sunY, 130, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#fde68a'; ctx.beginPath(); ctx.arc(sunX, sunY, 42, 0, Math.PI * 2); ctx.fill();
+      glow.addColorStop(0, 'rgba(0,240,255,.65)'); glow.addColorStop(0.35, 'rgba(139,92,246,.35)'); glow.addColorStop(1, 'rgba(139,92,246,0)');
+      ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(sunX, sunY, 150, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#7DF3FF'; ctx.beginPath(); ctx.arc(sunX, sunY, 38, 0, Math.PI * 2); ctx.fill();
       // clouds
       for (let i = 0; i < 4; i++) {
         const cx = ((i * 470 + t * (10 + i * 3) + 120) % (W + 400)) - 200;
         const cy = 44 + i * 26;
-        ctx.fillStyle = 'rgba(255,255,255,.82)';
+        ctx.fillStyle = 'rgba(139,92,246,.14)';
         ctx.beginPath();
         ctx.arc(cx, cy, 28, 0, Math.PI * 2); ctx.arc(cx + 32, cy - 10, 34, 0, Math.PI * 2); ctx.arc(cx + 68, cy, 26, 0, Math.PI * 2); ctx.arc(cx + 34, cy + 8, 28, 0, Math.PI * 2);
         ctx.fill();
       }
       // far hills / forest
-      ctx.fillStyle = '#6ee7b7';
+      ctx.fillStyle = '#0D1530';
       ctx.beginPath(); ctx.moveTo(0, RIVER_TOP + 10);
       for (let x = 0; x <= W; x += 40) {
         const y = RIVER_TOP - 26 - Math.sin(x * 0.006) * 22 - Math.sin(x * 0.017 + 1.3) * 12;
         ctx.lineTo(x, y);
       }
       ctx.lineTo(W, RIVER_TOP + 30); ctx.lineTo(0, RIVER_TOP + 30); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = '#34d399';
+      ctx.fillStyle = '#131F45';
       ctx.beginPath(); ctx.moveTo(0, RIVER_TOP + 20);
       for (let x = 0; x <= W; x += 30) {
         const y = RIVER_TOP - 8 - Math.sin(x * 0.011 + 2.1) * 15 - Math.sin(x * 0.031) * 8;
@@ -223,7 +223,7 @@
       for (let s = 0; s < 2; s++) {
         const y0 = 58 + s * 58, sag = 46 + s * 18;
         const xa = -40, xb = W + 40;
-        ctx.strokeStyle = '#475569'; ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(0,240,255,.35)'; ctx.lineWidth = 2.5;
         ctx.beginPath();
         ctx.moveTo(xa, y0);
         ctx.quadraticCurveTo(W / 2, y0 + sag * 2, xb, y0);
@@ -240,16 +240,16 @@
         }
       }
       // poles
-      ctx.fillStyle = '#475569';
+      ctx.fillStyle = '#1B2748';
       [36, W - 36].forEach((x) => ctx.fillRect(x - 5, 30, 10, RIVER_TOP + 10));
 
       // river base
       const water = ctx.createLinearGradient(0, RIVER_TOP, 0, H);
-      water.addColorStop(0, '#38bdf8'); water.addColorStop(0.35, '#0ea5e9'); water.addColorStop(1, '#075985');
+      water.addColorStop(0, '#083246'); water.addColorStop(0.35, '#051B33'); water.addColorStop(1, '#03070F');
       ctx.fillStyle = water; ctx.fillRect(0, RIVER_TOP, W, H - RIVER_TOP);
 
       // waves
-      ctx.lineWidth = 2.4; ctx.strokeStyle = 'rgba(255,255,255,.14)';
+      ctx.lineWidth = 2.4; ctx.strokeStyle = 'rgba(0,240,255,.16)';
       for (let row = 0; row < 15; row++) {
         const y = RIVER_TOP + 30 + row * 50;
         ctx.beginPath();
@@ -264,12 +264,13 @@
         const sx = (i * 137.5 + t * 14) % W;
         const sy = RIVER_TOP + 24 + ((i * 53) % (H - RIVER_TOP - 40));
         const a = (Math.sin(t * 3 + i) + 1) / 2;
-        ctx.fillStyle = `rgba(255,255,255,${0.08 + a * 0.18})`;
+        ctx.fillStyle = `rgba(0,240,255,${0.1 + a * 0.3})`;
         ctx.beginPath(); ctx.arc(sx, sy, 2 + a * 1.5, 0, Math.PI * 2); ctx.fill();
       }
       // bank strip
-      ctx.fillStyle = '#15803d'; ctx.fillRect(0, RIVER_TOP - 4, W, 8);
-      ctx.fillStyle = '#166534'; ctx.fillRect(0, H - 14, W, 14);
+      ctx.fillStyle = 'rgba(0,240,255,.65)'; ctx.fillRect(0, RIVER_TOP - 3, W, 5);
+      ctx.fillStyle = 'rgba(139,92,246,.4)'; ctx.fillRect(0, H - 16, W, 2);
+      ctx.fillStyle = '#070C1A'; ctx.fillRect(0, H - 14, W, 14);
     }
 
     function drawView(view, alpha, t) {
@@ -284,12 +285,12 @@
       // lane water tint
       for (let i = 0; i < n; i++) {
         const y = RIVER_TOP + i * laneH;
-        ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,.055)' : 'rgba(2,6,23,.07)';
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(0,240,255,.045)' : 'rgba(139,92,246,.05)';
         ctx.fillRect(X0 - 40, y, (X1 - X0) + 80, laneH);
       }
       // lane lines
       if (laneH >= 9) {
-        ctx.strokeStyle = 'rgba(255,255,255,.28)'; ctx.lineWidth = Math.max(1.2, laneH * 0.02);
+        ctx.strokeStyle = 'rgba(0,240,255,.22)'; ctx.lineWidth = Math.max(1.2, laneH * 0.02);
         ctx.setLineDash([14, 12]);
         for (let i = 1; i < n; i++) {
           const y = RIVER_TOP + i * laneH;
@@ -305,11 +306,11 @@
         // buoy (top & bottom)
         [RIVER_TOP + 12, RIVER_BOT - 12].forEach((by) => {
           const bob = Math.sin(t * 2.4 + m) * 2;
-          ctx.fillStyle = '#f97316'; ctx.beginPath(); ctx.arc(x, by + bob, 8, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, by + bob, 4, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#00F0FF'; ctx.beginPath(); ctx.arc(x, by + bob, 8, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#05070D'; ctx.beginPath(); ctx.arc(x, by + bob, 4, 0, Math.PI * 2); ctx.fill();
         });
         if (m > 0 && m < 100) {
-          ctx.fillStyle = 'rgba(255,255,255,.35)';
+          ctx.fillStyle = 'rgba(125,243,255,.5)';
           ctx.font = '700 13px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
           ctx.fillText(m + 'm', x, RIVER_TOP + 22);
         }
@@ -317,9 +318,9 @@
       // start dock & line
       if (view.xMin <= 3) {
         const sx = mapX(0);
-        ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 4;
+        ctx.strokeStyle = 'rgba(0,240,255,.85)'; ctx.lineWidth = 4;
         ctx.beginPath(); ctx.moveTo(sx, RIVER_TOP); ctx.lineTo(sx, RIVER_BOT); ctx.stroke();
-        ctx.fillStyle = '#92400e';
+        ctx.fillStyle = '#0F2A44';
         ctx.fillRect(sx - 34, RIVER_TOP + laneH * 0.3, 26, laneH * 0.4 * Math.min(1, n));
       }
       // finish line (checkered)
@@ -330,7 +331,7 @@
         for (let yy = RIVER_TOP; yy < RIVER_BOT; yy += cell) {
           for (let c = 0; c < cols; c++) {
             const rowIdx = Math.round((yy - RIVER_TOP) / cell);
-            ctx.fillStyle = ((rowIdx + c) % 2 === 0) ? '#0f172a' : '#ffffff';
+            ctx.fillStyle = ((rowIdx + c) % 2 === 0) ? '#05070D' : '#E8FAFF';
             ctx.fillRect(fx + (c - cols / 2) * cell, yy, cell, Math.min(cell, RIVER_BOT - yy));
           }
         }
@@ -338,9 +339,9 @@
         ctx.save();
         ctx.translate(fx, RIVER_TOP - 28);
         ctx.fillStyle = '#0f172a'; U.roundRect(ctx, -84, -30, 168, 40, 10); ctx.fill();
-        ctx.strokeStyle = '#facc15'; ctx.lineWidth = 3; U.roundRect(ctx, -84, -30, 168, 40, 10); ctx.stroke();
-        ctx.fillStyle = '#facc15'; ctx.font = '900 24px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText('🏁 FINISH', 0, -9);
+        ctx.strokeStyle = '#00F0FF'; ctx.lineWidth = 3; U.roundRect(ctx, -84, -30, 168, 40, 10); ctx.stroke();
+        ctx.fillStyle = '#00F0FF'; ctx.font = '900 24px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('FINISH', 0, -9);
         ctx.restore();
       }
 
@@ -365,12 +366,12 @@
           ctx.font = `900 ${Math.min(26, 14 + 10 * scale)}px sans-serif`;
           const tw = ctx.measureText(label).width;
           const ly = y - 30 * scale - 8;
-          ctx.fillStyle = 'rgba(8,15,35,.72)';
+          ctx.fillStyle = 'rgba(6,10,22,.82)';
           U.roundRect(ctx, x - tw / 2 - 12, ly - 26, tw + 24, 30, 10); ctx.fill();
           ctx.fillStyle = info.color; ctx.beginPath(); ctx.arc(x - tw / 2 - 2, ly - 11, 5, 0, Math.PI * 2); ctx.fill();
           ctx.fillStyle = '#fff'; ctx.fillText(label, x + 4, ly - 1);
           if (finished) {
-            ctx.fillStyle = '#fde047'; ctx.font = '900 22px sans-serif';
+            ctx.fillStyle = '#7DF3FF'; ctx.font = '900 22px sans-serif';
             ctx.fillText('✓ ' + U.formatTime(l.finishTime), x, ly - 34);
           }
         } else if (laneH >= 20) {
@@ -378,15 +379,15 @@
           const label = U.truncate(info.name, 7);
           ctx.font = '800 15px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
           const ly = RIVER_TOP + i * laneH + laneH / 2;
-          ctx.fillStyle = 'rgba(8,15,35,.55)'; U.roundRect(ctx, 8, ly - 12, 86, 24, 7); ctx.fill();
+          ctx.fillStyle = 'rgba(6,10,22,.72)'; U.roundRect(ctx, 8, ly - 12, 86, 24, 7); ctx.fill();
           ctx.fillStyle = info.color; ctx.beginPath(); ctx.arc(19, ly, 4.5, 0, Math.PI * 2); ctx.fill();
           ctx.fillStyle = '#fff'; ctx.fillText(label, 28, ly + 1);
         }
 
         // zoom rank badge at lane left
         if (view.zoom && laneH >= 60) {
-          ctx.fillStyle = 'rgba(8,15,35,.7)'; ctx.beginPath(); ctx.arc(46, y, 22, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = '#fde047'; ctx.font = '900 24px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillStyle = 'rgba(6,10,22,.82)'; ctx.beginPath(); ctx.arc(46, y, 22, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#00F0FF'; ctx.font = '900 24px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
           ctx.fillText(String(view.rankOf ? view.rankOf[id] : i + 1), 46, y + 1);
         }
       }
@@ -400,7 +401,7 @@
       // wake / ripple
       if (speedFrac > 0.06) {
         ctx.save();
-        ctx.strokeStyle = `rgba(255,255,255,${0.18 + speedFrac * 0.35})`;
+        ctx.strokeStyle = `rgba(0,240,255,${0.2 + speedFrac * 0.4})`;
         ctx.lineWidth = Math.max(1.2, 2.4 * s);
         for (let k = 0; k < 3; k++) {
           ctx.beginPath();
@@ -501,21 +502,21 @@
         const frac = frame.countdown - Math.floor(frame.countdown);
         const scale = 1 + (1 - frac) * 0.35;
         ctx.save();
-        ctx.fillStyle = 'rgba(2,6,23,.45)'; ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = 'rgba(3,5,12,.62)'; ctx.fillRect(0, 0, W, H);
         ctx.translate(W / 2, H / 2);
         ctx.scale(scale, scale);
-        ctx.fillStyle = '#fde047'; ctx.font = '900 220px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 16; ctx.strokeText(String(n), 0, 0); ctx.fillText(String(n), 0, 0);
+        ctx.fillStyle = '#00F0FF'; ctx.font = '900 220px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.strokeStyle = '#05070D'; ctx.lineWidth = 16; ctx.strokeText(String(n), 0, 0); ctx.fillText(String(n), 0, 0);
         ctx.font = '900 44px sans-serif'; ctx.fillStyle = '#fff';
-        ctx.strokeText('🚣 조정 광클 배틀 — 준비!', 0, 190); ctx.fillText('🚣 조정 광클 배틀 — 준비!', 0, 190);
+        ctx.strokeText('조정 광클 배틀 — 준비!', 0, 190); ctx.fillText('조정 광클 배틀 — 준비!', 0, 190);
         ctx.restore();
         if (prevCountSec !== n) { prevCountSec = n; Q.sfx.tick(); }
       } else if (frame.status === 'racing' && frame.elapsed < 950) {
         const a = 1 - frame.elapsed / 950;
         ctx.save();
         ctx.globalAlpha = a;
-        ctx.fillStyle = '#22c55e'; ctx.font = '900 230px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.strokeStyle = '#052e16'; ctx.lineWidth = 18;
+        ctx.fillStyle = '#34D399'; ctx.font = '900 230px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.strokeStyle = '#03130D'; ctx.lineWidth = 18;
         ctx.strokeText('GO!', W / 2, H / 2); ctx.fillText('GO!', W / 2, H / 2);
         ctx.restore();
       }
@@ -523,46 +524,47 @@
       if (frame.status === 'racing' || frame.status === 'finished') {
         // top-center timer pill
         ctx.save();
-        ctx.fillStyle = 'rgba(8,15,35,.78)';
+        ctx.fillStyle = 'rgba(14,20,36,.88)';
         U.roundRect(ctx, W / 2 - 190, 16, 380, 52, 26); ctx.fill();
-        ctx.strokeStyle = 'rgba(148,163,184,.4)'; ctx.lineWidth = 2; U.roundRect(ctx, W / 2 - 190, 16, 380, 52, 26); ctx.stroke();
-        ctx.fillStyle = '#fde047'; ctx.font = '900 30px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText(`⏱ ${(frame.elapsed / 1000).toFixed(2)}초 · 100m`, W / 2, 43);
+        ctx.strokeStyle = 'rgba(0,240,255,.45)'; ctx.lineWidth = 2; U.roundRect(ctx, W / 2 - 190, 16, 380, 52, 26); ctx.stroke();
+        ctx.fillStyle = '#7DF3FF'; ctx.font = '900 30px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(`${(frame.elapsed / 1000).toFixed(2)}초 · 100m`, W / 2, 43);
         ctx.restore();
 
         if (frame.zoom) {
           ctx.save();
-          ctx.fillStyle = 'rgba(239,68,68,.92)';
+          ctx.fillStyle = 'rgba(139,92,246,.92)';
           U.roundRect(ctx, W / 2 - 130, 76, 260, 38, 19); ctx.fill();
           ctx.fillStyle = '#fff'; ctx.font = '900 21px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
           const dots = '.'.repeat(1 + (Math.floor(t * 2.5) % 3));
-          ctx.fillText(`📹 TOP 5 줌인 카메라${dots}`, W / 2, 96);
+          ctx.fillText(`TOP 5 줌인 카메라${dots}`, W / 2, 96);
           ctx.restore();
         }
 
         // live leaderboard (top-left)
         const ranked = standings.slice(0, 5).map((id) => ({ r: infoById.get(id) || { name: '?', color: '#94a3b8' }, l: live.get(id) || { progress: 0, finishTime: null } }));
         ctx.save();
-        ctx.fillStyle = 'rgba(8,15,35,.72)';
+        ctx.fillStyle = 'rgba(14,20,36,.86)';
         U.roundRect(ctx, 16, 16, 286, 44 + ranked.length * 32, 14); ctx.fill();
-        ctx.fillStyle = '#cbd5e1'; ctx.font = '900 17px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-        ctx.fillText('🏆 실시간 순위', 30, 38);
+        ctx.strokeStyle = 'rgba(0,240,255,.32)'; ctx.lineWidth = 1.5; U.roundRect(ctx, 16, 16, 286, 44 + ranked.length * 32, 14); ctx.stroke();
+        ctx.fillStyle = '#7DF3FF'; ctx.font = '900 17px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+        ctx.fillText('실시간 순위', 30, 38);
         ranked.forEach((x, i) => {
           const yy = 68 + i * 32;
-          ctx.fillStyle = i === 0 ? '#fde047' : '#94a3b8'; ctx.font = '900 18px sans-serif';
+          ctx.fillStyle = i === 0 ? '#00F0FF' : '#94A3B8'; ctx.font = '900 18px sans-serif';
           ctx.fillText(String(i + 1), 32, yy);
           ctx.fillStyle = x.r.color; ctx.beginPath(); ctx.arc(56, yy, 6, 0, Math.PI * 2); ctx.fill();
           ctx.fillStyle = '#fff'; ctx.font = '800 18px sans-serif';
           ctx.fillText(U.truncate(x.r.name, 10), 70, yy);
-          ctx.textAlign = 'right'; ctx.fillStyle = x.l.finishTime != null ? '#86efac' : '#93c5fd';
+          ctx.textAlign = 'right'; ctx.fillStyle = x.l.finishTime != null ? '#34D399' : '#7DF3FF';
           ctx.fillText(x.l.finishTime != null ? U.formatTime(x.l.finishTime) : x.l.progress.toFixed(1) + 'm', 292, yy);
           ctx.textAlign = 'left';
         });
         ctx.restore();
         if (restCount > 0) {
           ctx.save();
-          ctx.fillStyle = 'rgba(8,15,35,.72)'; U.roundRect(ctx, 16, 76 + ranked.length * 32 + 8, 286, 34, 10); ctx.fill();
-          ctx.fillStyle = '#cbd5e1'; ctx.font = '800 15px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+          ctx.fillStyle = 'rgba(14,20,36,.86)'; U.roundRect(ctx, 16, 76 + ranked.length * 32 + 8, 286, 34, 10); ctx.fill();
+          ctx.fillStyle = '#94A3B8'; ctx.font = '800 15px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
           ctx.fillText(`총 ${order.length}척 중 상위 ${DISPLAY_MAX}척 표시`, 28, 76 + ranked.length * 32 + 25);
           ctx.restore();
         }

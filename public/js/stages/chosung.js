@@ -28,7 +28,7 @@
 
     function buildIdle() {
       ui.innerHTML = `<div class="stage-title-idle">
-        <div class="sti-emoji">🔤</div>
+        <div class="sti-emoji">${Q.gameIcon('chosung')}</div>
         <div class="sti-name">초성 퀴즈</div>
         <div class="sti-desc">5장르(음식·도시·영화·나라·연예인) × 3난이도(하·중·상) 300문항 · 문제당 10초<br>1등 100점 · 순위별 -1점 (최소 10점) · 누적 합산</div>
         <div class="sti-hint">호스트가 [▶ 문제 시작]을 누르면 시작됩니다</div>
@@ -47,8 +47,12 @@
                 <span class="cs-chip genre" data-genre>—</span>
                 <span class="cs-chip diff" data-diff>난이도 —</span>
               </div>
+              <span class="live-chip idle" data-live>STANDBY</span>
               <div class="cs-timer"><div class="cs-timer-bar" data-bar></div></div>
-              <div class="cs-tnum" data-tnum>10</div>
+              <div class="ring-timer" data-ring>
+                <svg class="ring-svg" viewBox="0 0 120 120" aria-hidden="true"><circle class="ring-track" cx="60" cy="60" r="52"></circle><circle class="ring-prog" data-ringprog cx="60" cy="60" r="52" stroke-dasharray="326.73" stroke-dashoffset="0"></circle></svg>
+                <div class="cs-tnum" data-tnum>10</div>
+              </div>
             </div>
             <div class="cs-tiles" data-tiles></div>
             <div class="cs-hint" data-hint></div>
@@ -57,21 +61,35 @@
             <div class="cs-feed" data-feed></div>
           </div>
           <aside class="ox-rank cs-rank">
-            <div class="ox-rank-title">🏆 실시간 순위</div>
+            <div class="ox-rank-title">${Q.icon('trophy')} 실시간 순위</div>
             <div class="ox-rank-list" data-rank></div>
-            <button type="button" class="ox-rank-btn" data-fullrank>📋 전체 순위 보기</button>
+            <button type="button" class="ox-rank-btn" data-fullrank>${Q.icon('list')} 전체 순위 보기</button>
           </aside>
         </div>
       </div>`;
       q = {
         r: ui.querySelector('[data-r]'), genre: ui.querySelector('[data-genre]'), diff: ui.querySelector('[data-diff]'),
         bar: ui.querySelector('[data-bar]'), tnum: ui.querySelector('[data-tnum]'),
+        ringWrap: ui.querySelector('[data-ring]'), ringProg: ui.querySelector('[data-ringprog]'),
+        liveChip: ui.querySelector('[data-live]'),
         tiles: ui.querySelector('[data-tiles]'), hint: ui.querySelector('[data-hint]'),
         banner: ui.querySelector('[data-banner]'), reveal: ui.querySelector('[data-reveal]'),
         feed: ui.querySelector('[data-feed]'), rank: ui.querySelector('[data-rank]'), fullrank: ui.querySelector('[data-fullrank]')
       };
       if (q.fullrank) q.fullrank.onclick = openFullRanking;
       lastRound = -1; lastSec = -1; tickBase = null; feed = []; podiumShown = false;
+    }
+    function setRing(frac) {
+      if (!q.ringProg) return;
+      const off = (326.73 * (1 - U.clamp(frac, 0, 1))).toFixed(2);
+      try { q.ringProg.style.strokeDashoffset = off; } catch (e) { /* ignore */ }
+      q.ringProg.setAttribute('stroke-dashoffset', off);
+    }
+    function setRingState(left) {
+      if (!q.ringWrap) return;
+      const crit = left <= 1000;
+      q.ringWrap.classList.toggle('crit', crit);
+      q.ringWrap.classList.toggle('low', left > 1000 && left <= 3000);
     }
 
     function renderTiles(ch) {
@@ -85,7 +103,7 @@
       if (!q.feed) return;
       const items = feed.slice(-4);
       q.feed.innerHTML = items.map((w) =>
-        `<div class="cs-feed-item">🎉 ${w.rank}등 <b>${esc(w.nickname)}</b> · ${fmtSec(w.elapsedMs)} → <span class="ans">${esc(w.answer || '')}</span> <span>+${w.points}점</span></div>`
+        `<div class="cs-feed-item">${Q.icon('check')} ${w.rank}등 <b>${esc(w.nickname)}</b> · ${fmtSec(w.elapsedMs)} → <span class="ans">${esc(w.answer || '')}</span> <span>+${w.points}점</span></div>`
       ).join('');
     }
     function scheduleFeed() {
@@ -101,7 +119,7 @@
         return;
       }
       q.rank.innerHTML = rows.map((p, i) => `<div class="ox-rank-row ${i === 0 ? 'first' : ''}">` +
-        `<span class="rr-rank">${i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1}</span>` +
+        `<span class="rr-rank">${i + 1}</span>` +
         `<span class="rr-dot" style="background:${esc(p.color || '#94a3b8')}"></span>` +
         `<span class="rr-name">${esc(p.nickname)}${p.team ? ` <small>${p.team}팀</small>` : ''} <small>정답 ${p.correctCount || 0}</small></span>` +
         `<span class="rr-pts">${p.score}점</span></div>`).join('');
@@ -109,7 +127,7 @@
 
     function fullRankingHtml() {
       const rows = (g && g.ranking) ? g.ranking : [];
-      const medal = (r) => r === 1 ? '🥇' : r === 2 ? '🥈' : r === 3 ? '🥉' : r;
+      const medal = (r) => String(r);
       let html;
       if (!rows.length) html = '<div class="empty">아직 참가자가 없습니다.</div>';
       else {
@@ -134,13 +152,13 @@
 
     function openFullRanking() {
       rankModalOpen = true;
-      host.showRankModal('🔤 초성 퀴즈 — 전체 순위', fullRankingHtml());
+      host.showRankModal('초성 퀴즈 — 전체 순위', fullRankingHtml());
     }
     function refreshRankModalIfOpen() {
       if (!rankModalOpen) return;
       const m = document.getElementById('rankModal');
       if (!m || m.classList.contains('hidden')) { rankModalOpen = false; return; }
-      host.showRankModal('🔤 초성 퀴즈 — 전체 순위', fullRankingHtml());
+      host.showRankModal('초성 퀴즈 — 전체 순위', fullRankingHtml());
     }
 
     function showPodium() {
@@ -152,9 +170,9 @@
         detail: `${r.score}점 · 정답 ${r.correctCount || 0}개`
       }));
       ui.innerHTML = U.podiumHtml({
-        title: '🔤 초성 퀴즈 최종 결과',
+        title: '초성 퀴즈 최종 결과',
         subtitle: `전체 ${(g && g.questionsPlayed) || 0}문제 완료 · 1등 100점 · 누적 점수 순위`,
-        top, fullLabel: '📋 전체 순위 보기'
+        top, fullLabel: '전체 순위 보기'
       });
       const btn = ui.querySelector('[data-podium-full]');
       if (btn) btn.onclick = openFullRanking;
@@ -204,28 +222,33 @@
       q.diff.className = 'cs-chip diff d-' + diffClass(g.difficultyName);
 
       // 힌트는 공개된 뒤에만 표시
-      q.hint.textContent = (g.hintRevealed && g.hint) ? `💡 힌트: ${g.hint}` : '';
+      q.hint.innerHTML = (g.hintRevealed && g.hint) ? `${Q.icon('hint')} 힌트: ${esc(g.hint)}` : '';
       q.hint.classList.toggle('hidden', !(g.hintRevealed && g.hint));
 
       // 상태 배너 (제출 마감 / 일시정지)
       if (g.status === 'closed') {
         q.banner.className = 'cs-banner closed';
-        q.banner.textContent = '⏰ 시간 종료 · 제출 마감';
+        q.banner.textContent = '시간 종료 · 제출 마감';
       } else if (g.status === 'paused') {
         q.banner.className = 'cs-banner paused';
-        q.banner.textContent = `⏸ 일시정지 중 · ${Math.ceil((g.remainingMs || 0) / 1000)}초 남음`;
+        q.banner.textContent = `일시정지 중 · ${Math.ceil((g.remainingMs || 0) / 1000)}초 남음`;
       } else {
         q.banner.className = 'cs-banner hidden';
         q.banner.textContent = '';
+      }
+      if (q.liveChip) {
+        if (g.status === 'open') { q.liveChip.className = 'live-chip'; q.liveChip.textContent = 'LIVE'; }
+        else if (g.status === 'paused') { q.liveChip.className = 'live-chip paused'; q.liveChip.textContent = 'PAUSED'; }
+        else if (g.status === 'closed' || g.status === 'revealed') { q.liveChip.className = 'live-chip closed'; q.liveChip.textContent = g.status === 'closed' ? 'CLOSED' : 'REVEAL'; }
+        else { q.liveChip.className = 'live-chip idle'; q.liveChip.textContent = 'READY'; }
       }
 
       if (g.status === 'revealed') {
         q.reveal.style.display = 'block';
         const winners = g.winners || [];
-        const medals = ['🥇', '🥈', '🥉'];
         const wHtml = winners.length
-          ? `<div class="cs-winners">${winners.slice(0, 4).map((w, i) => `${medals[i] || (i + 1) + '등'} ${esc(w.nickname)} <span class="cs-w-time">${fmtSec(w.elapsedMs)} · +${w.points}점</span>`).join(' &nbsp;·&nbsp; ')}</div>`
-          : '<div class="cs-no-win">정답자가 없습니다 😅</div>';
+          ? `<div class="cs-winners">${winners.slice(0, 4).map((w, i) => `${i + 1}등 ${esc(w.nickname)} <span class="cs-w-time">${fmtSec(w.elapsedMs)} · +${w.points}점</span>`).join(' &nbsp;·&nbsp; ')}</div>`
+          : '<div class="cs-no-win">정답자가 없습니다</div>';
         const aliases = (g.aliases && g.aliases.length) ? `<div class="cs-alias">인정 답안: ${esc(g.aliases.join(', '))}</div>` : '';
         q.reveal.innerHTML = `<div class="label">정답은</div><div class="answer">${esc(g.answer || (g.answers || []).join(' / '))}</div>${aliases}${wHtml}`;
       } else {
@@ -240,6 +263,8 @@
       if (!g || !q.bar || mode !== 'stage' || podiumShown) return;
       if (g.status !== 'open' && g.status !== 'paused') {
         if (q.bar) q.bar.style.width = '0%';
+        setRing(0);
+        if (q.ringWrap) { q.ringWrap.classList.remove('low'); q.ringWrap.classList.remove('crit'); }
         if (q.tnum && g.status === 'closed') { q.tnum.textContent = '0'; q.tnum.classList.add('low'); }
         return;
       }
@@ -248,6 +273,8 @@
       const frac = U.clamp(left / total, 0, 1);
       q.bar.style.width = (frac * 100) + '%';
       q.bar.classList.toggle('low', frac < 0.3);
+      setRing(frac);
+      setRingState(left);
       if (q.tnum) {
         q.tnum.textContent = String(Math.ceil(left / 1000));
         q.tnum.classList.toggle('low', frac < 0.3);
@@ -288,15 +315,15 @@
           Q.sfx.correct();
         }
         if (name === 'chosung:hint' && data) {
-          if (q.hint) { q.hint.textContent = `💡 힌트: ${data.hint || ''}`; q.hint.classList.remove('hidden'); }
+          if (q.hint) { q.hint.innerHTML = `${Q.icon('hint')} 힌트: ${esc(data.hint || '')}`; q.hint.classList.remove('hidden'); }
           Q.sfx.tick();
         }
         if (name === 'chosung:close') {
-          if (q.banner) { q.banner.className = 'cs-banner closed'; q.banner.textContent = '⏰ 시간 종료 · 제출 마감'; }
+          if (q.banner) { q.banner.className = 'cs-banner closed'; q.banner.textContent = '시간 종료 · 제출 마감'; }
           Q.sfx.tick();
         }
         if (name === 'chosung:pause' && data) {
-          if (q.banner) { q.banner.className = 'cs-banner paused'; q.banner.textContent = `⏸ 일시정지 중 · ${Math.ceil((data.remainingMs || 0) / 1000)}초 남음`; }
+          if (q.banner) { q.banner.className = 'cs-banner paused'; q.banner.textContent = `일시정지 중 · ${Math.ceil((data.remainingMs || 0) / 1000)}초 남음`; }
         }
         if (name === 'chosung:resume') {
           if (q.banner) { q.banner.className = 'cs-banner hidden'; q.banner.textContent = ''; }

@@ -3,49 +3,69 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>🎮 QR 레크리에이션 — 무대 전광판 &amp; 관객 참여</title>
+  <meta name="theme-color" content="#05070D">
+  <title>QR 레크리에이션 — 사이버 e스포츠 HUD</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Noto+Sans+KR:wght@400;500;700;900&display=swap">
   <link rel="stylesheet" href="/css/host.css">
 </head>
 <body>
 <div id="app">
   <header class="topbar">
     <div class="brand">
-      <span class="brand-emoji">🎮</span>
-      <div>
+      <span class="brand-emblem" aria-hidden="true">
+        <svg viewBox="0 0 40 40" fill="none">
+          <path d="M20 2.5 35.2 11.2v17.6L20 37.5 4.8 28.8V11.2L20 2.5Z" stroke="url(#bg1)" stroke-width="2"/>
+          <path d="M21.6 10.5 13 21.4h5.6L18.4 29.5 27 18.6h-5.6l.2-8.1Z" fill="url(#bg1)"/>
+          <defs>
+            <linearGradient id="bg1" x1="4" y1="4" x2="36" y2="36" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#00F0FF"/><stop offset="1" stop-color="#8B5CF6"/>
+            </linearGradient>
+          </defs>
+        </svg>
+      </span>
+      <div class="brand-text">
         <h1>QR 레크리에이션</h1>
-        <span class="brand-sub">무대 전광판 &amp; 관객 참여</span>
+        <span class="brand-sub">CYBER ESPORTS HUD · 무대 전광판 &amp; 관객 참여</span>
       </div>
     </div>
     <div class="top-right">
-      <span id="joinBadge" class="badge">👥 참가자 0</span>
-      <span id="connBadge" class="badge ok">● 호스트 연결됨</span>
-      <button id="qrBtn" class="btn primary">📱 QR 코드</button>
-      <button id="fullBtn" class="btn">⛶ 무대 전체화면</button>
+      <span id="joinBadge" class="badge">참가자 0</span>
+      <span id="connBadge" class="badge ok">호스트 연결됨</span>
+      <button id="qrBtn" class="btn primary">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M20 20h.01M17 20v.01M20 17h.01"/></svg>
+        <span>QR 코드</span>
+      </button>
+      <button id="fullBtn" class="btn">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
+        <span>무대 전체화면</span>
+      </button>
     </div>
   </header>
 
   <div class="layout">
     <aside id="admin">
-      <section class="panel">
-        <h3>🎯 게임 선택</h3>
+      <section class="panel panel-games">
+        <h3><span class="h3-title"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>게임 선택</span></h3>
         <div id="gameGrid" class="game-grid"></div>
       </section>
 
       <section class="panel">
-        <h3>⚙️ 진행 설정</h3>
+        <h3><span class="h3-title"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>진행 설정</span></h3>
         <div class="field-row">
           <div class="field-label">모드</div>
           <div class="segmented" id="teamModeSeg">
-            <button type="button" data-team="false" class="active">👤 개인전</button>
-            <button type="button" data-team="true">👥 단체전</button>
+            <button type="button" data-team="false" class="active">개인전</button>
+            <button type="button" data-team="true">단체전</button>
           </div>
         </div>
         <div class="field-row">
           <div class="field-label">난이도</div>
           <div class="segmented" id="difficultySeg">
-            <button type="button" data-diff="easy">🌿 쉬움</button>
-            <button type="button" data-diff="normal" class="active">⚡ 보통</button>
-            <button type="button" data-diff="hard">🔥 어려움</button>
+            <button type="button" data-diff="easy">쉬움</button>
+            <button type="button" data-diff="normal" class="active">보통</button>
+            <button type="button" data-diff="hard">어려움</button>
           </div>
         </div>
         <div class="grid2">
@@ -53,9 +73,9 @@
           <label class="field"><span>팀 수 <em>2~50</em></span><input type="number" id="teamCount" min="2" max="50" value="4"></label>
           <label class="field"><span>추첨 풀</span>
             <select id="drawMode">
-              <option value="numbers">🔢 번호 (1~N)</option>
-              <option value="names">📝 이름 목록</option>
-              <option value="joined">📱 QR 참여자</option>
+              <option value="numbers">번호 (1~N)</option>
+              <option value="names">이름 목록</option>
+              <option value="joined">QR 참여자</option>
             </select>
           </label>
           <label class="field"><span>로또 공 수 <em>1~20</em></span><input type="number" id="drawCount" min="1" max="20" value="6"></label>
@@ -64,12 +84,12 @@
         <label class="field" id="namesField"><span>이름 목록 <em>줄바꿈/쉼표로 구분</em></span><textarea id="namesPool" rows="3" placeholder="홍길동&#10;김철수&#10;이영희"></textarea></label>
       </section>
 
-      <section class="panel">
-        <h3>🎛️ 진행 컨트롤</h3>
+      <section class="panel panel-controls">
+        <h3><span class="h3-title"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/><circle cx="12" cy="12" r="3"/></svg>진행 컨트롤</span></h3>
         <div class="controls">
-          <button id="startBtn" class="btn big green">▶ 시작</button>
-          <button id="pauseBtn" class="btn big amber">⏸ 일시정지</button>
-          <button id="resetBtn" class="btn big red">🔄 새 게임</button>
+          <button id="startBtn" class="btn big green"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg><span>시작</span></button>
+          <button id="pauseBtn" class="btn big amber"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg><span>일시정지</span></button>
+          <button id="resetBtn" class="btn big red"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg><span>새 게임</span></button>
         </div>
         <div class="phase-line">
           <span id="phaseBadge" class="phase-badge">대기 중</span>
@@ -78,12 +98,12 @@
       </section>
 
       <section class="panel">
-        <h3 id="gamePanelTitle">🎛️ 게임별 컨트롤</h3>
+        <h3 id="gamePanelTitle">게임별 컨트롤</h3>
         <div id="gameControls"></div>
       </section>
 
-      <section class="panel">
-        <h3>🏆 실시간 점수판
+      <section class="panel panel-score">
+        <h3><span class="h3-title"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6M18 9h1.5a2.5 2.5 0 0 0 0-5H18M4 22h16M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>실시간 점수판</span>
           <span class="h3-actions">
             <button id="scoreResetBtn" class="mini-btn" title="모든 점수를 0으로">점수 초기화</button>
             <button id="participantsClearBtn" class="mini-btn danger" title="입장한 참가자를 모두 내보냅니다">참가자 초기화</button>
@@ -93,7 +113,7 @@
       </section>
 
       <section class="panel">
-        <h3>👥 참가자 <span id="participantCountBadge" class="count-pill">0명</span></h3>
+        <h3><span class="h3-title"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>참가자</span> <span id="participantCountBadge" class="count-pill">0명</span></h3>
         <div id="participantList" class="participant-list"></div>
       </section>
     </aside>
@@ -101,7 +121,7 @@
     <main id="stageWrap">
       <div id="stage"></div>
       <div id="danmakuLayer"></div>
-      <div id="pauseOverlay" class="hidden"><div>⏸</div><p>일시정지됨</p></div>
+      <div id="pauseOverlay" class="hidden"><div class="po-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg></div><p>일시정지됨</p></div>
     </main>
   </div>
 </div>
@@ -109,17 +129,17 @@
 <!-- QR modal -->
 <div id="qrModal" class="modal hidden">
   <div class="modal-card qr-card">
-    <button class="modal-close" data-close="qrModal">✕</button>
-    <h2>📱 관객 참여 QR 코드</h2>
+    <button class="modal-close" data-close="qrModal" aria-label="닫기"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+    <h2 class="modal-title"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M20 20h.01M17 20v.01M20 17h.01"/></svg>관객 참여 QR 코드</h2>
     <p class="muted">관객이 스마트폰 카메라로 스캔하면 참여 화면(/play)으로 이동합니다.</p>
     <div class="qr-wrap"><canvas id="qrCanvas"></canvas></div>
     <div class="qr-url">
       <code id="qrUrlText"></code>
-      <button id="qrCopyBtn" class="btn small">📋 복사</button>
+      <button id="qrCopyBtn" class="btn small"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>복사</span></button>
     </div>
     <div class="qr-foot">
       <span id="qrJoinCount">현재 참가자 0명</span>
-      <button id="qrDownloadBtn" class="btn small">💾 이미지 저장</button>
+      <button id="qrDownloadBtn" class="btn small"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>이미지 저장</span></button>
     </div>
   </div>
 </div>
@@ -127,8 +147,8 @@
 <!-- Full ranking modal -->
 <div id="rankModal" class="modal hidden">
   <div class="modal-card rank-card">
-    <button class="modal-close" data-close="rankModal">✕</button>
-    <h2 id="rankTitle">전체 순위</h2>
+    <button class="modal-close" data-close="rankModal" aria-label="닫기"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+    <h2 id="rankTitle" class="modal-title">전체 순위</h2>
     <div id="rankBody"></div>
   </div>
 </div>

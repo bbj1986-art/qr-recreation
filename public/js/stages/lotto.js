@@ -64,7 +64,7 @@
     function showIdle() {
       if (ui.querySelector('.stage-title-idle')) return;
       ui.innerHTML = `<div class="stage-title-idle">
-        <div class="sti-emoji">🎲</div>
+        <div class="sti-emoji">${Q.gameIcon('lotto')}</div>
         <div class="sti-name">로또 추첨기</div>
         <div class="sti-desc">유리 믹서에서 공이 소용돌이치다 챔버로 상승! 번호·이름·참여자 닉네임 추첨</div>
         <div class="sti-hint">▶ 시작을 누르면 첫 번째 공이 뽑힙니다</div>
@@ -96,10 +96,10 @@
     function drawStudio(t) {
       // backdrop
       const bg = ctx.createLinearGradient(0, 0, 0, H);
-      bg.addColorStop(0, '#1b1040'); bg.addColorStop(0.55, '#160f33'); bg.addColorStop(1, '#070a18');
+      bg.addColorStop(0, '#0A0E24'); bg.addColorStop(0.55, '#070A18'); bg.addColorStop(1, '#04060C');
       ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
       // rotating spotlights
-      const cols = ['rgba(168,85,247,.16)', 'rgba(34,211,238,.13)', 'rgba(244,114,182,.11)', 'rgba(250,204,21,.10)'];
+      const cols = ['rgba(0,240,255,.14)', 'rgba(139,92,246,.15)', 'rgba(168,85,247,.11)', 'rgba(0,240,255,.07)'];
       for (let i = 0; i < 4; i++) {
         const ang = Math.sin(t * 0.45 + i * 1.7) * 0.75;
         const ox = 120 + i * 430, oy = -80;
@@ -113,7 +113,7 @@
       }
       // floor
       const floor = ctx.createLinearGradient(0, 730, 0, H);
-      floor.addColorStop(0, 'rgba(88,28,135,.25)'); floor.addColorStop(1, 'rgba(2,6,23,.75)');
+      floor.addColorStop(0, 'rgba(0,240,255,.10)'); floor.addColorStop(1, 'rgba(2,6,16,.8)');
       ctx.fillStyle = floor;
       ctx.beginPath(); ctx.ellipse(W / 2, 880, 860, 150, 0, 0, Math.PI * 2); ctx.fill();
       // sparkles
@@ -125,9 +125,9 @@
       }
       // title & pool info
       ctx.fillStyle = 'rgba(8,15,35,.7)'; U.roundRect(ctx, 24, 20, 380, 54, 27); ctx.fill();
-      ctx.strokeStyle = 'rgba(168,85,247,.6)'; ctx.lineWidth = 2; U.roundRect(ctx, 24, 20, 380, 54, 27); ctx.stroke();
-      ctx.fillStyle = '#f5d0fe'; ctx.font = '900 27px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.fillText('🎲 로또 추첨기', 46, 48);
+      ctx.strokeStyle = 'rgba(0,240,255,.55)'; ctx.lineWidth = 2; U.roundRect(ctx, 24, 20, 380, 54, 27); ctx.stroke();
+      ctx.fillStyle = '#7DF3FF'; ctx.font = '900 27px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText('로또 추첨기', 46, 48);
       if (g) {
         ctx.fillStyle = 'rgba(8,15,35,.65)'; U.roundRect(ctx, 24, 82, 380, 40, 20); ctx.fill();
         ctx.fillStyle = '#a5b4fc'; ctx.font = '800 19px sans-serif';
@@ -137,15 +137,15 @@
 
     function drawDome(t) {
       // pedestal
-      ctx.fillStyle = '#1e293b';
+      ctx.fillStyle = '#0E1424';
       ctx.beginPath(); ctx.moveTo(CX - 130, CY + R - 24); ctx.lineTo(CX + 130, CY + R - 24); ctx.lineTo(CX + 96, CY + R + 84); ctx.lineTo(CX - 96, CY + R + 84); ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = '#a855f7'; ctx.lineWidth = 3; ctx.stroke();
-      ctx.fillStyle = '#c084fc'; ctx.font = '900 26px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('✦ LOTTO ✦', CX, CY + R + 34);
+      ctx.strokeStyle = '#00F0FF'; ctx.lineWidth = 3; ctx.stroke();
+      ctx.fillStyle = '#7DF3FF'; ctx.font = '900 26px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('LOTTO', CX, CY + R + 34);
 
       // glass sphere back
       const glass = ctx.createRadialGradient(CX - 70, CY - 90, 30, CX, CY, R);
-      glass.addColorStop(0, 'rgba(219,234,254,.30)'); glass.addColorStop(0.6, 'rgba(125,211,252,.12)'); glass.addColorStop(1, 'rgba(30,64,175,.22)');
+      glass.addColorStop(0, 'rgba(0,240,255,.22)'); glass.addColorStop(0.6, 'rgba(139,92,246,.12)'); glass.addColorStop(1, 'rgba(12,24,64,.3)');
       ctx.fillStyle = glass; ctx.beginPath(); ctx.arc(CX, CY, R, 0, Math.PI * 2); ctx.fill();
 
       // balls inside dome
@@ -169,15 +169,15 @@
       }
 
       // glass rim
-      ctx.strokeStyle = 'rgba(226,232,240,.75)'; ctx.lineWidth = 5;
+      ctx.strokeStyle = 'rgba(0,240,255,.75)'; ctx.lineWidth = 5;
       ctx.beginPath(); ctx.arc(CX, CY, R, 0, Math.PI * 2); ctx.stroke();
       // highlight
       ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.lineWidth = 12; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.arc(CX, CY, R - 22, Math.PI * 1.08, Math.PI * 1.42); ctx.stroke();
       ctx.lineCap = 'butt';
       // collar
-      ctx.fillStyle = '#334155'; U.roundRect(ctx, CX - 78, CY + R - 14, 156, 34, 12); ctx.fill();
-      ctx.strokeStyle = '#64748b'; ctx.lineWidth = 2; U.roundRect(ctx, CX - 78, CY + R - 14, 156, 34, 12); ctx.stroke();
+      ctx.fillStyle = '#0E1424'; U.roundRect(ctx, CX - 78, CY + R - 14, 156, 34, 12); ctx.fill();
+      ctx.strokeStyle = 'rgba(0,240,255,.4)'; ctx.lineWidth = 2; U.roundRect(ctx, CX - 78, CY + R - 14, 156, 34, 12); ctx.stroke();
 
       // chute tube
       const tubeTop = CHY + CHR - 4, tubeBot = CY - R + 8;
@@ -273,9 +273,9 @@
       const P = PANEL;
       ctx.fillStyle = 'rgba(10,16,36,.82)';
       U.roundRect(ctx, P.x, P.y, P.w, P.h, 26); ctx.fill();
-      ctx.strokeStyle = 'rgba(168,85,247,.55)'; ctx.lineWidth = 3; U.roundRect(ctx, P.x, P.y, P.w, P.h, 26); ctx.stroke();
-      ctx.fillStyle = '#f5d0fe'; ctx.font = '900 30px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.fillText('🎉 추첨 결과', P.x + 28, P.y + 44);
+      ctx.strokeStyle = 'rgba(0,240,255,.5)'; ctx.lineWidth = 3; U.roundRect(ctx, P.x, P.y, P.w, P.h, 26); ctx.stroke();
+      ctx.fillStyle = '#7DF3FF'; ctx.font = '900 30px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText('추첨 결과', P.x + 28, P.y + 44);
       const total = g ? g.drawCount : 6;
       ctx.textAlign = 'right'; ctx.fillStyle = '#a5b4fc'; ctx.font = '800 20px sans-serif';
       ctx.fillText(`${drawn.length} / ${total}`, P.x + P.w - 28, P.y + 46);
@@ -299,9 +299,9 @@
         const pop = newest ? 1 + Math.max(0, 1 - age * 2.2) * 0.08 : 1;
         ctx.save();
         ctx.translate(x + cw / 2, y + ch / 2); ctx.scale(pop, pop);
-        ctx.fillStyle = newest ? 'rgba(253,224,71,.20)' : 'rgba(30,41,59,.85)';
+        ctx.fillStyle = newest ? 'rgba(0,240,255,.18)' : 'rgba(20,28,50,.85)';
         U.roundRect(ctx, -cw / 2, -ch / 2, cw, ch, 14); ctx.fill();
-        ctx.strokeStyle = newest ? '#facc15' : 'rgba(100,116,139,.55)'; ctx.lineWidth = newest ? 3 : 2;
+        ctx.strokeStyle = newest ? '#00F0FF' : 'rgba(0,240,255,.22)'; ctx.lineWidth = newest ? 3 : 2;
         U.roundRect(ctx, -cw / 2, -ch / 2, cw, ch, 14); ctx.stroke();
         // order badge
         ctx.fillStyle = colorFor(d.label);

@@ -60,7 +60,7 @@
     function showIdle() {
       if (ui.querySelector('.stage-title-idle') || podiumShown) return;
       ui.innerHTML = `<div class="stage-title-idle">
-        <div class="sti-emoji">🎈</div>
+        <div class="sti-emoji">${Q.gameIcon('balloon')}</div>
         <div class="sti-name">풍선 터뜨리기</div>
         <div class="sti-desc">관객은 /play 화면을 두드리고, 무대의 풍선을 직접 클릭해도 터집니다!</div>
         <div class="sti-hint">▶ 시작을 누르면 풍선이 쏟아져요</div>
@@ -72,15 +72,15 @@
       podiumShown = true;
       const top = (results || []).slice(0, 3).map((r) => ({ rank: r.rank, name: r.nickname, color: '#ffffff', detail: `${r.count}개 터뜨림` }));
       ui.innerHTML = U.podiumHtml({
-        title: '🎈 풍선 터뜨리기 결과',
+        title: '풍선 터뜨리기 결과',
         subtitle: `총 ${total}개 풍선 · 가장 빠른 손가락은?`,
         top,
-        fullLabel: (results || []).length > 3 ? '📋 전체 순위 보기' : null
+        fullLabel: (results || []).length > 3 ? '전체 순위 보기' : null
       });
       const btn = ui.querySelector('[data-podium-full]');
       if (btn) btn.onclick = () => {
         const rows = results.map((r) => `<tr class="${r.rank <= 3 ? 'top' : ''}"><td class="r-rank">${r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : r.rank}</td><td>${U.escapeHtml(r.nickname)}</td><td class="r-num">${r.count}개</td></tr>`).join('');
-        host.showRankModal('📋 풍선 터뜨리기 전체 순위', `<table class="rank-table"><thead><tr><th>순위</th><th>참가자</th><th style="text-align:right">터뜨린 풍선</th></tr></thead><tbody>${rows}</tbody></table>`);
+        host.showRankModal('풍선 터뜨리기 전체 순위', `<table class="rank-table"><thead><tr><th>순위</th><th>참가자</th><th style="text-align:right">터뜨린 풍선</th></tr></thead><tbody>${rows}</tbody></table>`);
       };
       confetti = [];
       for (let i = 0; i < 140; i++) confetti.push({ x: Math.random() * W, y: -20 - Math.random() * 400, vx: (Math.random() - .5) * 80, vy: 130 + Math.random() * 190, rot: Math.random() * 6, vr: (Math.random() - .5) * 8, w: 9 + Math.random() * 10, h: 6 + Math.random() * 7, color: Q.PALETTE[Math.floor(Math.random() * Q.PALETTE.length)] });
@@ -129,41 +129,41 @@
     /* ── drawing ── */
     function drawSky(t) {
       const sky = ctx.createLinearGradient(0, 0, 0, H);
-      sky.addColorStop(0, '#0ea5e9'); sky.addColorStop(0.45, '#7dd3fc'); sky.addColorStop(0.82, '#fef9c3');
+      sky.addColorStop(0, '#05070D'); sky.addColorStop(0.45, '#0B1228'); sky.addColorStop(0.82, '#1E1148');
       ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
       // sun
       const sx = 1420, sy = 110;
       const glow = ctx.createRadialGradient(sx, sy, 20, sx, sy, 220);
-      glow.addColorStop(0, 'rgba(255,251,200,.95)'); glow.addColorStop(0.4, 'rgba(254,240,138,.5)'); glow.addColorStop(1, 'rgba(254,240,138,0)');
+      glow.addColorStop(0, 'rgba(0,240,255,.55)'); glow.addColorStop(0.4, 'rgba(139,92,246,.32)'); glow.addColorStop(1, 'rgba(139,92,246,0)');
       ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(sx, sy, 220, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#fef08a'; ctx.beginPath(); ctx.arc(sx, sy, 62, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#7DF3FF'; ctx.beginPath(); ctx.arc(sx, sy, 56, 0, Math.PI * 2); ctx.fill();
       // rotating rays
       ctx.save(); ctx.translate(sx, sy); ctx.rotate(t * 0.15);
-      ctx.strokeStyle = 'rgba(253,224,71,.55)'; ctx.lineWidth = 6;
+      ctx.strokeStyle = 'rgba(0,240,255,.4)'; ctx.lineWidth = 5;
       for (let i = 0; i < 12; i++) { ctx.rotate(Math.PI / 6); ctx.beginPath(); ctx.moveTo(78, 0); ctx.lineTo(112 + (i % 2) * 18, 0); ctx.stroke(); }
       ctx.restore();
       // clouds
       for (let i = 0; i < 5; i++) {
         const cx = ((i * 420 + t * (12 + i * 4) + 80) % (W + 480)) - 240;
         const cy = 70 + (i % 3) * 72;
-        ctx.fillStyle = 'rgba(255,255,255,.85)';
+        ctx.fillStyle = 'rgba(139,92,246,.14)';
         ctx.beginPath();
         ctx.arc(cx, cy, 34, 0, Math.PI * 2); ctx.arc(cx + 40, cy - 14, 44, 0, Math.PI * 2); ctx.arc(cx + 86, cy, 32, 0, Math.PI * 2); ctx.arc(cx + 42, cy + 12, 36, 0, Math.PI * 2);
         ctx.fill();
       }
       // hills & grass
-      ctx.fillStyle = '#86efac';
+      ctx.fillStyle = '#0D1530';
       ctx.beginPath(); ctx.moveTo(0, H);
       for (let x = 0; x <= W; x += 40) ctx.lineTo(x, 760 - Math.sin(x * 0.004 + 1.2) * 50 - Math.sin(x * 0.011) * 18);
       ctx.lineTo(W, H); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = '#4ade80';
+      ctx.fillStyle = '#131F45';
       ctx.beginPath(); ctx.moveTo(0, H);
       for (let x = 0; x <= W; x += 40) ctx.lineTo(x, 840 - Math.sin(x * 0.006 + 3) * 26);
       ctx.lineTo(W, H); ctx.closePath(); ctx.fill();
       // little flowers
       for (let i = 0; i < 26; i++) {
         const fx = (i * 157.3 + 30) % W, fy = 850 + (i * 37 % 40);
-        ctx.fillStyle = i % 3 === 0 ? '#fde047' : i % 3 === 1 ? '#f9a8d4' : '#ffffff';
+        ctx.fillStyle = i % 3 === 0 ? '#00F0FF' : i % 3 === 1 ? '#A855F7' : '#FFB800';
         ctx.beginPath(); ctx.arc(fx, fy, 4, 0, Math.PI * 2); ctx.fill();
       }
     }
@@ -193,27 +193,28 @@
 
     function drawHud(t) {
       // top-left title
-      ctx.fillStyle = 'rgba(8,15,35,.5)'; U.roundRect(ctx, 24, 20, 330, 52, 26); ctx.fill();
-      ctx.fillStyle = '#fff'; ctx.font = '900 26px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.fillText('🎈 풍선 터뜨리기', 46, 47);
+      ctx.fillStyle = 'rgba(14,20,36,.85)'; U.roundRect(ctx, 24, 20, 330, 52, 26); ctx.fill();
+      ctx.strokeStyle = 'rgba(0,240,255,.4)'; ctx.lineWidth = 2; U.roundRect(ctx, 24, 20, 330, 52, 26); ctx.stroke();
+      ctx.fillStyle = '#7DF3FF'; ctx.font = '900 26px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText('풍선 터뜨리기', 46, 47);
       // progress pill top-center
       const remain = Math.max(0, total - popped);
       const pw = 460, px = W / 2 - pw / 2;
-      ctx.fillStyle = 'rgba(8,15,35,.62)'; U.roundRect(ctx, px, 20, pw, 58, 29); ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,.18)'; U.roundRect(ctx, px + 22, 56, pw - 44, 10, 5); ctx.fill();
-      ctx.fillStyle = '#fde047'; U.roundRect(ctx, px + 22, 56, (pw - 44) * U.clamp(popped / Math.max(1, total), 0, 1), 10, 5); ctx.fill();
+      ctx.fillStyle = 'rgba(14,20,36,.85)'; U.roundRect(ctx, px, 20, pw, 58, 29); ctx.fill();
+      ctx.fillStyle = 'rgba(0,240,255,.14)'; U.roundRect(ctx, px + 22, 56, pw - 44, 10, 5); ctx.fill();
+      ctx.fillStyle = '#00F0FF'; U.roundRect(ctx, px + 22, 56, (pw - 44) * U.clamp(popped / Math.max(1, total), 0, 1), 10, 5); ctx.fill();
       ctx.fillStyle = '#fff'; ctx.font = '900 22px sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText(`🎈 남은 풍선 ${remain}개 / 전체 ${total}개`, W / 2, 43);
+      ctx.fillText(`남은 풍선 ${remain}개 / 전체 ${total}개`, W / 2, 43);
       // top-right leaderboard
       const list = Object.values(counts).sort((a, b) => b.count - a.count).slice(0, 3);
       if (list.length) {
         const lw = 300, lx = W - lw - 24;
-        ctx.fillStyle = 'rgba(8,15,35,.62)'; U.roundRect(ctx, lx, 20, lw, 20 + list.length * 30 + 10, 16); ctx.fill();
+        ctx.fillStyle = 'rgba(14,20,36,.85)'; U.roundRect(ctx, lx, 20, lw, 20 + list.length * 30 + 10, 16); ctx.fill();
         list.forEach((c, i) => {
           const yy = 48 + i * 30;
-          ctx.fillStyle = i === 0 ? '#fde047' : '#e2e8f0'; ctx.font = '900 20px sans-serif'; ctx.textAlign = 'left';
-          ctx.fillText(`${i === 0 ? '🥇' : i === 1 ? '🥈' : '🥉'} ${U.truncate(c.nickname, 10)}`, lx + 16, yy);
-          ctx.textAlign = 'right'; ctx.fillStyle = '#93c5fd'; ctx.fillText(`${c.count}개`, lx + lw - 16, yy);
+          ctx.fillStyle = i === 0 ? '#00F0FF' : '#E2E8F0'; ctx.font = '900 20px sans-serif'; ctx.textAlign = 'left';
+          ctx.fillText(`${i + 1}  ${U.truncate(c.nickname, 10)}`, lx + 16, yy);
+          ctx.textAlign = 'right'; ctx.fillStyle = '#7DF3FF'; ctx.fillText(`${c.count}개`, lx + lw - 16, yy);
         });
       }
     }

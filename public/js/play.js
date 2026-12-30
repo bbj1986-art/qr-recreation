@@ -4,6 +4,7 @@
 
   const Q = window.QRR, U = Q.utils, esc = U.escapeHtml;
   const $ = (id) => document.getElementById(id);
+  const EMBLEM_SVG = '<svg viewBox="0 0 40 40" fill="none"><path d="M20 2.5 35.2 11.2v17.6L20 37.5 4.8 28.8V11.2L20 2.5Z" stroke="url(#eh1)" stroke-width="2"/><path d="M21.6 10.5 13 21.4h5.6L18.4 29.5 27 18.6h-5.6l.2-8.1Z" fill="url(#eh1)"/><defs><linearGradient id="eh1" x1="4" y1="4" x2="36" y2="36" gradientUnits="userSpaceOnUse"><stop stop-color="#00F0FF"/><stop offset="1" stop-color="#8B5CF6"/></linearGradient></defs></svg>';
   const socket = io('/play');
   const clientId = U.clientId();
 
@@ -76,6 +77,23 @@
     return cols[(h >>> 0) % cols.length];
   }
 
+  /* ─────────── neon ring timer helpers (SVG stroke-dashoffset) ─────────── */
+  const RING_C = 2 * Math.PI * 52; // circle r=52 in 120x120 viewBox
+  function paintRing(wrap, ring, frac, leftMs) {
+    const f = U.clamp(frac, 0, 1);
+    if (ring) {
+      const off = (RING_C * (1 - f)).toFixed(2);
+      try { ring.style.strokeDashoffset = off; } catch (e) { /* ignore */ }
+      ring.setAttribute('stroke-dashoffset', off);
+    }
+    if (wrap) {
+      const crit = leftMs <= 1000;
+      const low = leftMs <= 3000 && !crit;
+      wrap.classList.toggle('crit', crit);
+      wrap.classList.toggle('low', low);
+    }
+  }
+
   /* ─────────── signature → which screen to build ─────────── */
   function computeSig() {
     if (!state) return 'loading';
@@ -146,7 +164,7 @@
     }
     $('playMain').innerHTML = `<div class="screen">
       <div class="card join-card">
-        <div class="big-emoji">🎮</div>
+        <div class="emblem-hero">${EMBLEM_SVG}</div>
         <div class="title">QR 레크리에이션</div>
         <div class="subtitle">닉네임을 입력하고 입장하세요!<br>무대 전광판에 내 이름이 나옵니다</div>
         <label class="join-field">닉네임 (최대 14자)
@@ -154,7 +172,7 @@
         </label>
         ${teamField}
         <div class="join-error" id="joinError"></div>
-        <button class="join-btn" id="joinBtn" type="button">참여하기 🚀</button>
+        <button class="join-btn" id="joinBtn" type="button">참여하기 ${Q.icon('send')}</button>
       </div>
       <div class="muted">${st.teamMode ? `단체전 · ${st.teamCount}팀` : '개인전'} · ${esc(state.currentGame.emoji)} ${esc(state.currentGame.name)}</div>
     </div>`;
@@ -193,10 +211,10 @@
     })()}</div></div>` : '';
     $('playMain').innerHTML = `<div class="screen">
       <div class="wait-box">
-        <div class="wait-emoji">⏳</div>
+        <div class="wait-emoji">${Q.icon('clock')}</div>
         <div class="wait-text">호스트가 게임을 시작할 때까지 대기 중<span class="dots"></span></div>
         <div class="wait-game">
-          <div class="wg-emoji">${cg.emoji}</div>
+          <div class="wg-emoji">${Q.gameIcon(cg.id)}</div>
           <div><div class="wg-name">다음 게임: ${esc(cg.name)}</div><div class="wg-desc">${esc(cg.desc)}</div></div>
         </div>
         <div class="wait-info">${esc(me.nickname)} 님${me.team ? ` · ${me.team}팀` : ''} · 지금 ${state.joinedCount}명 참여 중</div>
@@ -236,7 +254,7 @@
       const top3 = res.slice(0, 3).map((r) => ({ ...r, nickname: r.name }));
       $('playMain').innerHTML = `<div class="screen">
         <div class="result-card ${mine && mine.rank <= 3 ? 'good' : 'neutral'}">
-          <div class="rc-emoji">${mine && mine.rank === 1 ? '🏆' : '🏁'}</div>
+          <div class="rc-emoji">${mine && mine.rank === 1 ? Q.icon('trophy') : Q.icon('racing')}</div>
           <div class="rc-title">${mine ? (mine.finishTime != null ? `${mine.rank}위! ${U.formatTime(mine.finishTime)}` : '미완주…') : '레이스 종료!'}</div>
           <div class="rc-sub">${mine ? `광클 ${mine.taps}회 · ${mine.progress}m` : '무대 전광판에서 전체 순위를 확인하세요'}</div>
         </div>
@@ -245,13 +263,13 @@
       return;
     }
     $('playMain').innerHTML = `<div class="screen">
-      <div class="title">🚣 조정 광클 배틀</div>
+      <div class="title">${Q.gameIcon('rowing')} 조정 광클 배틀</div>
       <div class="card progress-wrap">
         <div class="progress-row"><span>내 배${state.settings.teamMode ? ` (${me.team}팀)` : ''}</span><span class="pr-val" id="rwProg">0.0m</span></div>
         <div class="progress-track"><div class="progress-fill" id="rwFill"></div></div>
         <div class="progress-row" style="margin-bottom:0;margin-top:8px"><span class="muted" id="rwRank">출발을 기다리는 중…</span><span class="muted" id="rwTaps">0회</span></div>
       </div>
-      <button class="tap-pad rowing" id="rowPad" type="button"><span class="tp-emoji">🚣</span><span class="tp-text">젓기!</span><span class="tp-sub">화면을 계속 두드리세요 (광클!)</span></button>
+      <button class="tap-pad rowing" id="rowPad" type="button"><span class="tp-emoji">${Q.icon('rowing')}</span><span class="tp-text">젓기!</span><span class="tp-sub">화면을 계속 두드리세요 (광클!)</span></button>
       <div class="muted">출발 5초 후 무대가 <b>TOP 5 줌인</b>으로 전환됩니다</div>
     </div>`;
     refs.prog = $('rwProg'); refs.fill = $('rwFill'); refs.rank = $('rwRank'); refs.taps = $('rwTaps'); refs.pad = $('rowPad');
@@ -273,7 +291,7 @@
       const top3 = res.slice(0, 3).map((r) => ({ ...r, nickname: r.name }));
       $('playMain').innerHTML = `<div class="screen">
         <div class="result-card ${mine && mine.rank <= 3 ? 'good' : 'neutral'}">
-          <div class="rc-emoji">${mine && mine.rank === 1 ? '🏆' : '🏁'}</div>
+          <div class="rc-emoji">${mine && mine.rank === 1 ? Q.icon('trophy') : Q.icon('racing')}</div>
           <div class="rc-title">${mine ? (mine.finishTime != null ? `${mine.rank}위! ${U.formatTime(mine.finishTime)}` : '미완주…') : '레이스 종료!'}</div>
           <div class="rc-sub">${mine ? `부스트 ${mine.taps}회 · ${mine.lapsDone}/${g.laps || 3}랩` : ''}</div>
         </div>
@@ -282,13 +300,13 @@
       return;
     }
     $('playMain').innerHTML = `<div class="screen">
-      <div class="title">🏎️ ${state.settings.teamMode ? '팀 ' : ''}카트 레이스</div>
+      <div class="title">${Q.gameIcon('kart')} ${state.settings.teamMode ? '팀 ' : ''}카트 레이스</div>
       <div class="card progress-wrap">
         <div class="progress-row"><span id="ktLap">LAP 1 / ${g.laps || 3}</span><span class="pr-val" id="ktProg">0%</span></div>
         <div class="progress-track"><div class="progress-fill" id="ktFill" style="background:linear-gradient(90deg,#f97316,#ef4444)"></div></div>
         <div class="progress-row" style="margin-bottom:0;margin-top:8px"><span class="muted" id="ktRank">출발을 기다리는 중…</span><span class="muted" id="ktTaps">0회</span></div>
       </div>
-      <button class="tap-pad kart" id="kartPad" type="button"><span class="tp-emoji">🏎️</span><span class="tp-text">부스트!</span><span class="tp-sub">터치로 액셀을 밟으세요</span></button>
+      <button class="tap-pad kart" id="kartPad" type="button"><span class="tp-emoji">${Q.icon('kart')}</span><span class="tp-text">부스트!</span><span class="tp-sub">터치로 액셀을 밟으세요</span></button>
       <div class="muted">3랩(300m) 완주! 팀전은 팀원들의 탭이 합쳐집니다</div>
     </div>`;
     refs.lap = $('ktLap'); refs.prog = $('ktProg'); refs.fill = $('ktFill'); refs.rank = $('ktRank'); refs.taps = $('ktTaps'); refs.pad = $('kartPad');
@@ -303,7 +321,7 @@
   /* ─────────── 🎲 LOTTO ─────────── */
   function buildLotto(g) {
     $('playMain').innerHTML = `<div class="screen">
-      <div class="big-emoji">🎲</div>
+      <div class="big-emoji">${Q.icon('lotto')}</div>
       <div class="title">로또 추첨기</div>
       <div class="subtitle" id="lotStatus"></div>
       <div class="card">
@@ -341,6 +359,7 @@
     if (refs.oxO) refs.oxO.disabled = true;
     if (refs.oxX) refs.oxX.disabled = true;
     if (refs.timer) refs.timer.style.width = '0%';
+    paintRing(refs.ringWrap, refs.ring, 0, 0);
     if (refs.timeNum) { refs.timeNum.textContent = '0'; refs.timeNum.classList.add('low'); }
     if (!local.oxChoice && !(state.game && state.game.meAnswer) && refs.note) {
       refs.note.textContent = '⏰ 시간 종료! 잠시 후 정답이 공개됩니다…';
@@ -356,6 +375,7 @@
     const frac = U.clamp(left / total, 0, 1);
     refs.timer.style.width = (frac * 100) + '%';
     refs.timer.classList.toggle('low', frac < 0.3);
+    paintRing(refs.ringWrap, refs.ring, frac, left);
     if (refs.timeNum) {
       refs.timeNum.textContent = String(Math.ceil(left / 1000));
       refs.timeNum.classList.toggle('low', frac < 0.3);
@@ -377,7 +397,7 @@
       const first = me && me.rank === 1;
       $('playMain').innerHTML = `<div class="screen">
         <div class="result-card ${first ? 'good' : 'neutral'}">
-          <div class="rc-emoji">${first ? '🏆' : '🏁'}</div>
+          <div class="rc-emoji">${first ? Q.icon('trophy') : Q.icon('racing')}</div>
           <div class="rc-title">OX 퀴즈 종료!</div>
           <div class="rc-sub">${me ? `내 순위 <b>${me.rank}위</b> / ${state.joinedCount}명 · 누적 <b>${me.score}점</b>` : '수고하셨습니다!'}</div>
         </div>
@@ -393,7 +413,7 @@
       $('playMain').innerHTML = `<div class="screen">
         ${oxBadgesHtml(g)}
         <div class="ox-result-card ${mine ? (ok ? 'good' : 'bad') : 'neutral'}">
-          <div class="ox-ans-symbol">${ans === 'O' ? '⭕' : '❌'}</div>
+          <div class="ox-ans-symbol">${ans === 'O' ? Q.icon('circleCheck') : Q.icon('circleX')}</div>
           <div class="ox-ans-title">정답은 <b>${esc(ans)}</b>!</div>
           <div class="ox-ans-sub">${mine ? (ok ? `🎉 정답! +${g.points || 0}점 획득` : `😅 아쉬워요 · 내 선택: ${esc(mine)}`) : '⏱ 응답하지 않았어요'}</div>
         </div>
@@ -413,8 +433,8 @@
     }
     if (status === 'ready') {
       $('playMain').innerHTML = `<div class="screen">
-        <div class="big-emoji">⭕❌</div>
-        <div class="title">⭕ OX 퀴즈</div>
+        <div class="big-emoji">${Q.icon('ox')}</div>
+        <div class="title">OX 퀴즈</div>
         <div class="subtitle">총 ${g.totalQuestions || 30}문항 준비 완료!<br>호스트가 첫 문제를 시작하면 여기에 문제가 나타납니다.</div>
         <div class="card" style="text-align:left">
           <div class="section-label">📌 규칙</div>
@@ -439,18 +459,25 @@
         <span class="muted">${me ? `내 누적 ${me.score}점 · ${me.rank}위` : ''}</span>
       </div>
       <div class="ox-question" id="oxQ">${esc(g.question || '곧 문제가 출제됩니다…')}</div>
-      <div class="ox-timer-wrap">
-        <div class="ox-timer-num" id="oxTimeNum">10</div>
-        <div class="timer-line"><div class="timer-fill" id="oxTimer"></div></div>
+      <div class="ox-timer-row">
+        <div class="ring-timer" id="oxRingWrap">
+          <svg class="ring-svg" viewBox="0 0 120 120" aria-hidden="true"><circle class="ring-track" cx="60" cy="60" r="52"></circle><circle class="ring-prog" id="oxRing" cx="60" cy="60" r="52" stroke-dasharray="326.73" stroke-dashoffset="0"></circle></svg>
+          <div class="ox-timer-num" id="oxTimeNum">10</div>
+        </div>
+        <div class="ox-timer-side">
+          <div class="timer-line"><div class="timer-fill" id="oxTimer"></div></div>
+          <div class="muted">초 읽기 바 — 남은 시간이 3초 이하가 되면 링이 주황→빨강으로 바뀝니다</div>
+        </div>
       </div>
       <div class="ox-buttons">
-        <button type="button" class="ox-btn o ${picked === 'O' ? 'picked' : ''} ${picked && picked !== 'O' ? 'dim' : ''}" id="oxO" ${locked ? 'disabled' : ''}>⭕<small>O</small></button>
-        <button type="button" class="ox-btn x ${picked === 'X' ? 'picked' : ''} ${picked && picked !== 'X' ? 'dim' : ''}" id="oxX" ${locked ? 'disabled' : ''}>❌<small>X</small></button>
+        <button type="button" class="ox-btn o ${picked === 'O' ? 'picked' : ''} ${picked && picked !== 'O' ? 'dim' : ''}" id="oxO" ${locked ? 'disabled' : ''}>${Q.icon('circleCheck')}<small>O</small></button>
+        <button type="button" class="ox-btn x ${picked === 'X' ? 'picked' : ''} ${picked && picked !== 'X' ? 'dim' : ''}" id="oxX" ${locked ? 'disabled' : ''}>${Q.icon('circleX')}<small>X</small></button>
       </div>
       <div class="muted" id="oxNote">${picked ? `✅ ${picked}를 선택했습니다! 정답을 기다리는 중…` : 'O 또는 X를 누르세요! (10초 안에)'}</div>
       <div class="muted ox-live" id="oxLive">응답 ${g.liveTally ? (g.liveTally.O + g.liveTally.X) : (g.answered || 0)}명${g.liveTally ? ` · O ${g.liveTally.O} / X ${g.liveTally.X}` : ''}</div>
     </div>`;
     refs.timer = $('oxTimer'); refs.timeNum = $('oxTimeNum'); refs.note = $('oxNote'); refs.live = $('oxLive');
+    refs.ringWrap = $('oxRingWrap'); refs.ring = $('oxRing');
     refs.oxO = $('oxO'); refs.oxX = $('oxX'); refs.oxLocked = false;
     const choose = (c) => {
       if (!state || !state.game || state.game.status !== 'open') return;
@@ -516,6 +543,7 @@
     if (refs.csInput) { refs.csInput.disabled = true; try { refs.csInput.blur(); } catch (e) { /* ignore */ } }
     if (refs.csBtn) refs.csBtn.disabled = true;
     if (refs.timer) refs.timer.style.width = '0%';
+    paintRing(refs.csRingWrap, refs.csRing, 0, 0);
     if (refs.csTimeNum) { refs.csTimeNum.textContent = '0'; refs.csTimeNum.classList.add('low'); }
     if (refs.csMsg) {
       refs.csMsg.textContent = msg || '⏰ 시간 종료 · 제출 마감';
@@ -535,6 +563,7 @@
     const frac = U.clamp(left / total, 0, 1);
     refs.timer.style.width = (frac * 100) + '%';
     refs.timer.classList.toggle('low', frac < 0.3);
+    paintRing(refs.csRingWrap, refs.csRing, frac, left);
     if (refs.csTimeNum) {
       refs.csTimeNum.textContent = String(Math.ceil(left / 1000));
       refs.csTimeNum.classList.toggle('low', frac < 0.3);
@@ -555,7 +584,7 @@
       const myRank = g.meRank != null ? g.meRank : (me ? me.rank : null);
       $('playMain').innerHTML = `<div class="screen">
         <div class="result-card ${myRank === 1 ? 'good' : 'neutral'}">
-          <div class="rc-emoji">${myRank === 1 ? '🏆' : '🏁'}</div>
+          <div class="rc-emoji">${myRank === 1 ? Q.icon('trophy') : Q.icon('racing')}</div>
           <div class="rc-title">초성 퀴즈 종료!</div>
           <div class="rc-sub">${me ? `내 순위 <b>${myRank}위</b> / ${state.joinedCount}명 · 누적 <b>${me.score}점</b> · 정답 <b>${g.meCorrectCount || 0}개</b>` : '수고하셨습니다!'}</div>
           ${csLastLine(g) ? `<div class="rc-sub">${csLastLine(g)}</div>` : ''}
@@ -573,7 +602,7 @@
       $('playMain').innerHTML = `<div class="screen">
         ${csBadgesHtml(g)}
         <div class="ox-result-card ${correct ? 'good' : 'neutral'}">
-          <div class="ox-ans-symbol">${correct ? '🎉' : '📢'}</div>
+          <div class="ox-ans-symbol">${correct ? Q.icon('check') : Q.icon('reveal')}</div>
           <div class="ox-ans-title">정답은 <b>${esc(ans)}</b>!</div>
           ${aliases}
           <div class="ox-ans-sub">${correct
@@ -592,7 +621,7 @@
 
     if (status === 'ready') {
       $('playMain').innerHTML = `<div class="screen">
-        <div class="big-emoji">🔤</div>
+        <div class="big-emoji">${Q.icon('chosung')}</div>
         <div class="title">초성 퀴즈</div>
         <div class="subtitle">5장르(음식·도시·영화·나라·연예인) × 3난이도(하·중·상)<br>총 300문항 중 호스트가 고른 문제가 출제됩니다!</div>
         <div class="card" style="text-align:left">
@@ -611,7 +640,7 @@
       $('playMain').innerHTML = `<div class="screen">
         ${csBadgesHtml(g)}
         <div class="result-card good">
-          <div class="rc-emoji">🎉</div>
+          <div class="rc-emoji">${Q.icon('check')}</div>
           <div class="rc-title">정답! ${roundRank || ''}등</div>
           <div class="rc-sub">${csFmtSec(roundElapsed)} · <b>+${roundPoints}점</b> 획득!</div>
           <div class="rc-sub">${csMeCumLine(g)}</div>
@@ -643,9 +672,15 @@
       <div class="cs-tiles" id="csTiles">${tiles || '<span class="muted">곧 문제가 출제됩니다…</span>'}</div>
       ${hintHtml}
       ${banner}
-      <div class="ox-timer-wrap">
-        <div class="ox-timer-num ${locked ? 'low' : ''}" id="csTimeNum">${Math.ceil(left / 1000)}</div>
-        <div class="timer-line"><div class="timer-fill" id="csTimer"></div></div>
+      <div class="ox-timer-row">
+        <div class="ring-timer ${locked ? 'crit' : ''}" id="csRingWrap">
+          <svg class="ring-svg" viewBox="0 0 120 120" aria-hidden="true"><circle class="ring-track" cx="60" cy="60" r="52"></circle><circle class="ring-prog" id="csRing" cx="60" cy="60" r="52" stroke-dasharray="326.73" stroke-dashoffset="0"></circle></svg>
+          <div class="ox-timer-num ${locked ? 'low' : ''}" id="csTimeNum">${Math.ceil(left / 1000)}</div>
+        </div>
+        <div class="ox-timer-side">
+          <div class="timer-line"><div class="timer-fill" id="csTimer"></div></div>
+          <div class="muted">빠를수록 높은 점수 — 링이 3초 이하에서 주황→빨강으로 바뀝니다</div>
+        </div>
       </div>
       <form class="cs-form ${locked ? 'locked' : ''}" id="csForm" autocomplete="off">
         <input id="csInput" type="text" maxlength="30" placeholder="${status === 'closed' ? '⏰ 제출 마감' : (status === 'paused' ? '⏸ 일시정지 중' : '정답을 입력하세요')}" enterkeyhint="send" ${locked ? 'disabled' : ''}>
@@ -657,9 +692,11 @@
       <div class="cs-rule-line">⏱ 10초가 지나면 제출이 자동으로 닫힙니다 · 1등 100점 · 순위별 -1점 (최소 10점) · 누적 합산</div>
     </div>`;
     refs.timer = $('csTimer'); refs.csTimeNum = $('csTimeNum');
+    refs.csRingWrap = $('csRingWrap'); refs.csRing = $('csRing');
     refs.csInput = $('csInput'); refs.csBtn = $('csBtn'); refs.csMsg = $('csMsg');
     refs.csForm = $('csForm'); refs.csLockBanner = null; refs.csHint = $('csHint');
     refs.csLocked = locked;
+    if (locked) paintRing(refs.csRingWrap, refs.csRing, U.clamp(left / (g.timeLimitMs || 10000), 0, 1), status === 'paused' ? left : 0);
     const form = refs.csForm;
     if (form) {
       form.addEventListener('submit', (e) => {
@@ -688,7 +725,7 @@
       const mine = g.myResult || res.find((r) => r.id === me.id);
       $('playMain').innerHTML = `<div class="screen">
         <div class="result-card ${mine && mine.rank <= 3 ? 'good' : 'neutral'}">
-          <div class="rc-emoji">🎈</div>
+          <div class="rc-emoji">${Q.icon('balloon')}</div>
           <div class="rc-title">${mine ? `${mine.rank}위 · ${mine.count}개 터뜨림!` : '게임 종료!'}</div>
           <div class="rc-sub">${mine ? '수고했어요!' : '다음 게임에서 다시 도전!'}</div>
         </div>
@@ -697,13 +734,13 @@
       return;
     }
     $('playMain').innerHTML = `<div class="screen">
-      <div class="title">🎈 풍선 터뜨리기</div>
+      <div class="title">${Q.gameIcon('balloon')} 풍선 터뜨리기</div>
       <div class="stat-grid">
         <div class="stat-box"><div class="sb-val" id="blMy">0</div><div class="sb-lab">내가 터뜨림</div></div>
         <div class="stat-box"><div class="sb-val" id="blLeft">-</div><div class="sb-lab">남은 풍선</div></div>
         <div class="stat-box"><div class="sb-val" id="blTotal">-</div><div class="sb-lab">전체 풍선</div></div>
       </div>
-      <button class="tap-pad balloon" id="blPad" type="button"><span class="tp-emoji">🎈</span><span class="tp-text">터뜨리기!</span><span class="tp-sub">화면을 계속 두드리세요</span></button>
+      <button class="tap-pad balloon" id="blPad" type="button"><span class="tp-emoji">${Q.icon('balloon')}</span><span class="tp-text">터뜨리기!</span><span class="tp-sub">화면을 계속 두드리세요</span></button>
       <div class="muted">터뜨릴 때마다 점수 획득! 무대의 풍선이 펑펑 터집니다</div>
     </div>`;
     refs.my = $('blMy'); refs.left = $('blLeft'); refs.total = $('blTotal'); refs.pad = $('blPad');
@@ -729,7 +766,7 @@
       const top5 = (g.results || []).map((r) => ({ ...r, nickname: r.nickname }));
       $('playMain').innerHTML = `<div class="screen">
         <div class="result-card ${mine && mine.rank <= 3 ? 'good' : 'neutral'}">
-          <div class="rc-emoji">${mine && mine.rank === 1 ? '🏆' : '🎯'}</div>
+          <div class="rc-emoji">${mine && mine.rank === 1 ? Q.icon('trophy') : Q.icon('target')}</div>
           <div class="rc-title">${mine ? `${mine.rank}위 · ${(mine.elapsedMs / 1000).toFixed(3)}초` : '기록이 없습니다'}</div>
           <div class="rc-sub">${mine ? `오차 ${mine.diffMs}ms (목표 ${(g.targetMs / 1000).toFixed(2)}초) · +${mine.points}점` : '다음에는 꼭 도전해 보세요!'}</div>
         </div>
@@ -740,16 +777,16 @@
     const started = local.tenPhase === 'counting' || local.tenPhase === 'stopped' || g.meStarted;
     const stopped = local.tenPhase === 'stopped' || g.meStopped;
     if (!playing) {
-      $('playMain').innerHTML = `<div class="screen"><div class="big-emoji">🙈</div><div class="title">눈감고 10초</div><div class="subtitle">곧 시작됩니다! 눈을 감을 준비하세요</div></div>`;
+      $('playMain').innerHTML = `<div class="screen"><div class="big-emoji">${Q.icon('ten')}</div><div class="title">눈감고 10초</div><div class="subtitle">곧 시작됩니다! 눈을 감을 준비하세요</div></div>`;
       return;
     }
     if (!started) {
       $('playMain').innerHTML = `<div class="screen">
-        <div class="title">🙈 눈감고 10초</div>
+        <div class="title">${Q.gameIcon('ten')} 눈감고 10초</div>
         <div class="subtitle">[시작]을 누른 뒤 <b>눈을 감고</b> 마음속으로 10초를 세세요.<br>정확하다 싶을 때 [멈춤!]을 누르면 끝!</div>
         <div class="ten-screen">
-          <div class="ten-blind">🙈</div>
-          <button class="ten-start-btn" id="tenGo" type="button">😑 시작 (눈 감기)</button>
+          <div class="ten-blind">${Q.icon('ten')}</div>
+          <button class="ten-start-btn" id="tenGo" type="button">시작 (눈 감기)</button>
         </div>
       </div>`;
       $('tenGo').onclick = () => { local.tenPhase = 'counting'; emitAction('ten:go', {}); vibrate(20); Q.sfx.tick(); render(); };
@@ -758,7 +795,7 @@
     if (!stopped) {
       $('playMain').innerHTML = `<div class="screen">
         <div class="ten-screen">
-          <div class="ten-blind">🙈</div>
+          <div class="ten-blind">${Q.icon('ten')}</div>
           <div class="ten-counting-text">눈을 감고 세는 중…</div>
           <div class="muted">정확히 10초라고 생각될 때 누르세요!</div>
           <button class="ten-stop-btn" id="tenStop" type="button">멈춤!</button>
@@ -769,7 +806,7 @@
     }
     $('playMain').innerHTML = `<div class="screen">
       <div class="ten-screen">
-        <div class="ten-blind">✅</div>
+        <div class="ten-blind">${Q.icon('check')}</div>
         <div class="ten-counting-text">멈췄습니다!</div>
         <div class="muted">결과를 기다리는 중… (시간은 발표 때 공개!)</div>
         <div class="ten-done-box" id="tenCounts"></div>
@@ -795,7 +832,7 @@
       }
       $('playMain').innerHTML = `<div class="screen">
         <div class="result-card ${mine && (mine.survived || (st.teamMode && mine.rank === 1)) ? 'good' : 'neutral'}">
-          <div class="rc-emoji">🌈</div>
+          <div class="rc-emoji">${Q.icon('color')}</div>
           <div class="rc-title">${mine ? `최종 ${mine.rank}위 · ${mine.score}점` : '게임 종료!'}</div>
           <div class="rc-sub">${mine && !st.teamMode ? (mine.survived ? '🏆 끝까지 살아남았습니다!' : `${mine.outRound}라운드에 탈락…`) : (mine ? `${mine.nickname} 팀` : '')}</div>
         </div>
@@ -808,7 +845,7 @@
       const picked = local.colorChoice || g.meChoice;
       const colors = (g.activeColors || []).map((id) => Q.colorById(id)).filter(Boolean);
       $('playMain').innerHTML = `<div class="screen">
-        <div class="title">🌈 라운드 ${g.round}</div>
+        <div class="title">${Q.gameIcon('color')} 라운드 ${g.round}</div>
         <div class="subtitle">무대 전광판의 <b>글자 뜻(=색깔)</b>을 빨리 누르세요!<br>글자에 칠해진 색이 아닙니다!</div>
         <div class="timer-line"><div class="timer-fill" id="clTimer"></div></div>
         ${!alive ? '<div class="result-card neutral"><div class="rc-emoji">💀</div><div class="rc-title">탈락!</div><div class="rc-sub">다음 라운드를 관전하세요</div></div>' : `
@@ -844,13 +881,13 @@
       </div>`;
       return;
     }
-    $('playMain').innerHTML = `<div class="screen"><div class="big-emoji">🌈</div><div class="title">색깔 눈치 게임</div><div class="subtitle">곧 첫 라운드가 시작됩니다!</div></div>`;
+    $('playMain').innerHTML = `<div class="screen"><div class="big-emoji">${Q.icon('color')}</div><div class="title">색깔 눈치 게임</div><div class="subtitle">곧 첫 라운드가 시작됩니다!</div></div>`;
   }
 
   /* ─────────── 🏇 RACING ─────────── */
   function buildRacing(g) {
     $('playMain').innerHTML = `<div class="screen">
-      <div class="big-emoji">🏇</div>
+      <div class="big-emoji">${Q.icon('racing')}</div>
       <div class="title">경품 달리기 추첨</div>
       <div class="subtitle" id="rcStatus"></div>
       <div class="card" style="text-align:left"><div class="section-label">🏁 이번 회차 레인</div><div class="lane-list" id="rcLanes"></div></div>
@@ -884,7 +921,7 @@
       const mine = w && me && w.id === me.id;
       $('playMain').innerHTML = `<div class="screen">
         <div class="result-card ${mine ? 'good' : 'neutral'}">
-          <div class="rc-emoji">${mine ? '🐶🎉' : '🐾'}</div>
+          <div class="rc-emoji">${mine ? Q.icon('trophy') : Q.icon('dog')}</div>
           <div class="rc-title">${mine ? '강아지가 나를 불렀어요!' : (w ? `강아지가 ${esc(w.nickname)}에게 갔어요` : '아무도 부르지 않았어요…')}</div>
           <div class="rc-sub">${w ? `${esc(w.nickname)} · ${w.calls}회 부름${mine ? ' (+100점)' : ''}` : '다음 판에서는 꼭 불러보세요!'}</div>
         </div>
@@ -893,14 +930,14 @@
       return;
     }
     $('playMain').innerHTML = `<div class="screen">
-      <div class="title">🐶 강아지 부르기</div>
+      <div class="title">${Q.gameIcon('dog')} 강아지 부르기</div>
       <div class="timer-line"><div class="timer-fill" id="dgTimer"></div></div>
       <div class="stat-grid">
         <div class="stat-box"><div class="sb-val" id="dgMy">0</div><div class="sb-lab">내가 부른 횟수</div></div>
         <div class="stat-box"><div class="sb-val" id="dgTotal">0</div><div class="sb-lab">전체 부르기</div></div>
         <div class="stat-box"><div class="sb-val" id="dgRank">-</div><div class="sb-lab">내 순위</div></div>
       </div>
-      <button class="tap-pad dog" id="dgPad" type="button"><span class="tp-emoji">🐶</span><span class="tp-text">이리와! 부르기</span><span class="tp-sub">연타할수록 강아지가 내게 옵니다!</span></button>
+      <button class="tap-pad dog" id="dgPad" type="button"><span class="tp-emoji">${Q.icon('dog')}</span><span class="tp-text">이리와! 부르기</span><span class="tp-sub">연타할수록 강아지가 내게 옵니다!</span></button>
       <div class="card" style="text-align:left"><div class="section-label">📣 많이 부른 사람</div><div class="top-list" id="dgTop"><div class="muted">아직 없음</div></div></div>
     </div>`;
     refs.timer = $('dgTimer'); refs.my = $('dgMy'); refs.total = $('dgTotal'); refs.rank = $('dgRank'); refs.top = $('dgTop'); refs.pad = $('dgPad');
@@ -932,7 +969,7 @@
       const mine = g.myResult || res.find((r) => r.id === g.myId);
       $('playMain').innerHTML = `<div class="screen">
         <div class="result-card ${mine && mine.rank <= 3 ? 'good' : 'neutral'}">
-          <div class="rc-emoji">${mine && mine.rank === 1 ? '🏆' : '❄️'}</div>
+          <div class="rc-emoji">${mine && mine.rank === 1 ? Q.icon('trophy') : Q.icon('snow')}</div>
           <div class="rc-title">${mine ? `${mine.rank}위 · ${mine.alive ? '생존!' : 'OUT'}` : '눈싸움 종료!'}</div>
           <div class="rc-sub">${mine ? `남은 HP ${mine.hp} · ${mine.thrown}회 투척 · ${mine.hitDealt} 피해` : ''}</div>
         </div>
@@ -942,14 +979,14 @@
     }
     const alive = g.myAlive !== false;
     $('playMain').innerHTML = `<div class="screen">
-      <div class="title">❄️ 눈싸움</div>
+      <div class="title">${Q.gameIcon('snow')} 눈싸움</div>
       <div class="stat-grid">
         <div class="stat-box"><div class="sb-val" id="snHp">${g.myHp != null ? g.myHp : 100}</div><div class="sb-lab">내 눈사람 HP</div></div>
         <div class="stat-box"><div class="sb-val" id="snAlive">${g.aliveCount != null ? g.aliveCount : '-'}</div><div class="sb-lab">남은 눈사람</div></div>
         <div class="stat-box"><div class="sb-val" id="snThrow">0</div><div class="sb-lab">내 투척</div></div>
       </div>
       <div class="progress-track"><div class="progress-fill" id="snFill" style="width:${g.myHp != null ? g.myHp : 100}%;background:linear-gradient(90deg,#38bdf8,#818cf8)"></div></div>
-      ${alive ? `<button class="tap-pad snow" id="snPad" type="button"><span class="tp-emoji">❄️</span><span class="tp-text">눈뭉치 던지기!</span><span class="tp-sub">터치할 때마다 상대에게 눈뭉치 발사!</span></button>`
+      ${alive ? `<button class="tap-pad snow" id="snPad" type="button"><span class="tp-emoji">${Q.icon('snow')}</span><span class="tp-text">눈뭉치 던지기!</span><span class="tp-sub">터치할 때마다 상대에게 눈뭉치 발사!</span></button>`
         : `<div class="result-card bad"><div class="rc-emoji">💀</div><div class="rc-title">OUT!</div><div class="rc-sub">눈사람이 무너졌습니다… 남은 친구들을 응원해 주세요</div></div>`}
       <div class="muted">마지막까지 살아남는 눈사람이 승리!</div>
     </div>`;
@@ -1020,7 +1057,7 @@
       const mine = g.myResult;
       $('playMain').innerHTML = `<div class="screen">
         <div class="result-card ${mine && mine.rank <= 3 ? 'good' : 'neutral'}">
-          <div class="rc-emoji">🎳</div>
+          <div class="rc-emoji">${Q.icon('bowling')}</div>
           <div class="rc-title">${mine ? `${mine.rank}위 · ${mine.score}핀${mine.strike ? ' 🔥STRIKE!' : mine.spare ? ' ✨SPARE' : ''}` : '게임 종료!'}</div>
           <div class="rc-sub">${mine ? `투구: ${mine.rolls.join(' + ')}` : '참가자만 투구했어요'}</div>
         </div>
@@ -1029,7 +1066,7 @@
       return;
     }
     $('playMain').innerHTML = `<div class="screen">
-      <div class="big-emoji">🎳</div>
+      <div class="big-emoji">${Q.icon('bowling')}</div>
       <div class="title">볼링</div>
       <div class="subtitle">무대 전광판에서 투구를 지켜보세요!<br>내 차례가 되면 결과가 여기에 표시됩니다</div>
       <div class="card" id="bwCard" style="width:100%"><div class="muted">차례를 기다리는 중…</div></div>

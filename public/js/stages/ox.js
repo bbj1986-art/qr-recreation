@@ -24,7 +24,7 @@
 
     function buildIdle() {
       ui.innerHTML = `<div class="stage-title-idle">
-        <div class="sti-emoji">⭕❌</div>
+        <div class="sti-emoji">${Q.gameIcon('ox')}</div>
         <div class="sti-name">OX 퀴즈</div>
         <div class="sti-desc">넌센스·역사·상식 30문항 · 문제당 10초 · 하 1점 / 중 2점 / 상 3점</div>
         <div class="sti-hint">호스트가 [▶ 문제 시작]을 누르면 시작됩니다</div>
@@ -46,32 +46,36 @@
                 <span class="ox-chip diff" data-diff>난이도 —</span>
                 <span class="ox-chip pts" data-pts>+0점</span>
               </div>
+              <span class="live-chip idle" data-live>STANDBY</span>
               <div class="ox-timer"><div class="ox-timer-bar" data-bar></div></div>
-              <div class="ox-tnum" data-tnum>10</div>
+              <div class="ring-timer" data-ring>
+                <svg class="ring-svg" viewBox="0 0 120 120" aria-hidden="true"><circle class="ring-track" cx="60" cy="60" r="52"></circle><circle class="ring-prog" data-ringprog cx="60" cy="60" r="52" stroke-dasharray="326.73" stroke-dashoffset="0"></circle></svg>
+                <div class="ox-tnum" data-tnum>10</div>
+              </div>
             </div>
             <div class="ox-question" data-q></div>
             <div class="ox-answer-banner hidden" data-answerbanner></div>
             <div class="ox-choices">
               <div class="ox-choice ox-o" data-o>
-                <div class="ox-symbol">⭕</div><div class="ox-letter">O</div>
+                <div class="ox-symbol">${Q.icon('circleCheck')}</div><div class="ox-letter">O</div>
                 <div class="ox-bar"><div class="ox-fill" data-ofill></div></div>
                 <div class="ox-count" data-ocount>0명</div>
               </div>
               <div class="ox-choice ox-x" data-x>
-                <div class="ox-symbol">❌</div><div class="ox-letter">X</div>
+                <div class="ox-symbol">${Q.icon('circleX')}</div><div class="ox-letter">X</div>
                 <div class="ox-bar"><div class="ox-fill" data-xfill></div></div>
                 <div class="ox-count" data-xcount>0명</div>
               </div>
             </div>
             <div class="ox-explain hidden" data-explain>
-              <div class="ox-explain-label">💡 해설</div>
+              <div class="ox-explain-label">${Q.icon('hint')} 해설</div>
               <div class="ox-explain-text" data-explain-text></div>
             </div>
           </div>
           <aside class="ox-rank">
-            <div class="ox-rank-title">🏆 실시간 순위</div>
+            <div class="ox-rank-title">${Q.icon('trophy')} 실시간 순위</div>
             <div class="ox-rank-list" data-rank></div>
-            <button type="button" class="ox-rank-btn" data-fullrank>📋 전체 순위 보기</button>
+            <button type="button" class="ox-rank-btn" data-fullrank>${Q.icon('list')} 전체 순위 보기</button>
           </aside>
         </div>
       </div>`;
@@ -79,6 +83,8 @@
         stage: ui.querySelector('.ox-stage'), qno: ui.querySelector('[data-qno]'),
         cat: ui.querySelector('[data-cat]'), diff: ui.querySelector('[data-diff]'), pts: ui.querySelector('[data-pts]'),
         bar: ui.querySelector('[data-bar]'), tnum: ui.querySelector('[data-tnum]'),
+        ringWrap: ui.querySelector('[data-ring]'), ringProg: ui.querySelector('[data-ringprog]'),
+        liveChip: ui.querySelector('[data-live]'),
         question: ui.querySelector('[data-q]'), answerBanner: ui.querySelector('[data-answerbanner]'),
         o: ui.querySelector('[data-o]'), x: ui.querySelector('[data-x]'),
         ofill: ui.querySelector('[data-ofill]'), xfill: ui.querySelector('[data-xfill]'),
@@ -89,6 +95,18 @@
       if (q.fullrank) q.fullrank.onclick = openFullRanking;
       lastRound = 0; lastSec = -1; tickBase = null; podiumShown = false;
     }
+    function setRing(frac) {
+      if (!q.ringProg) return;
+      const off = (326.73 * (1 - U.clamp(frac, 0, 1))).toFixed(2);
+      try { q.ringProg.style.strokeDashoffset = off; } catch (e) { /* ignore */ }
+      q.ringProg.setAttribute('stroke-dashoffset', off);
+    }
+    function setRingState(left) {
+      if (!q.ringWrap) return;
+      const crit = left <= 1000;
+      q.ringWrap.classList.toggle('crit', crit);
+      q.ringWrap.classList.toggle('low', left > 1000 && left <= 3000);
+    }
 
     function rankList() {
       if (!state || !state.participants) return [];
@@ -97,7 +115,7 @@
 
     function fullRankingHtml() {
       const ps = rankList();
-      const medal = (r) => r === 1 ? '🥇' : r === 2 ? '🥈' : r === 3 ? '🥉' : r;
+      const medal = (r) => String(r);
       let html;
       if (!ps.length) {
         html = '<div class="empty">아직 참가자가 없습니다.</div>';
@@ -119,14 +137,14 @@
 
     function openFullRanking() {
       rankModalOpen = true;
-      host.showRankModal('⭕ OX 퀴즈 — 전체 순위', fullRankingHtml());
+      host.showRankModal('OX 퀴즈 — 전체 순위', fullRankingHtml());
     }
 
     function refreshRankModalIfOpen() {
       if (!rankModalOpen) return;
       const m = document.getElementById('rankModal');
       if (!m || m.classList.contains('hidden')) { rankModalOpen = false; return; }
-      host.showRankModal('⭕ OX 퀴즈 — 전체 순위', fullRankingHtml());
+      host.showRankModal('OX 퀴즈 — 전체 순위', fullRankingHtml());
     }
 
     function renderRank() {
@@ -137,7 +155,7 @@
         return;
       }
       q.rank.innerHTML = top.map((p, i) => `<div class="ox-rank-row ${i === 0 ? 'first' : ''}">` +
-        `<span class="rr-rank">${i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1}</span>` +
+        `<span class="rr-rank">${i + 1}</span>` +
         `<span class="rr-dot" style="background:${esc(p.color || '#94a3b8')}"></span>` +
         `<span class="rr-name">${esc(p.nickname)}${p.team ? ` <small>${p.team}팀</small>` : ''}</span>` +
         `<span class="rr-pts">${p.score}점</span></div>`).join('');
@@ -161,9 +179,9 @@
       const ps = rankList();
       const top = ps.slice(0, 3).map((p, i) => ({ rank: i + 1, name: p.nickname, color: p.color, detail: `${p.score}점` }));
       ui.innerHTML = U.podiumHtml({
-        title: '⭕ OX 퀴즈 최종 결과',
+        title: 'OX 퀴즈 최종 결과',
         subtitle: `${g && g.history ? g.history.length : (g ? g.round : 0)}문제 완료 · 누적 점수 순위`,
-        top, fullLabel: '📋 전체 순위 보기'
+        top, fullLabel: '전체 순위 보기'
       });
       const btn = ui.querySelector('[data-podium-full]');
       if (btn) btn.onclick = openFullRanking;
@@ -221,6 +239,13 @@
       if (g.status !== 'open') {
         if (q.bar) q.bar.style.width = '0%';
         if (q.tnum && revealed) { q.tnum.textContent = '0'; q.tnum.classList.remove('low'); }
+        setRing(0);
+        if (q.ringWrap) { q.ringWrap.classList.remove('low'); q.ringWrap.classList.remove('crit'); }
+      }
+      if (q.liveChip) {
+        if (g.status === 'open') { q.liveChip.className = 'live-chip'; q.liveChip.textContent = 'LIVE'; }
+        else if (revealed) { q.liveChip.className = 'live-chip paused'; q.liveChip.textContent = 'REVEAL'; }
+        else { q.liveChip.className = 'live-chip idle'; q.liveChip.textContent = 'STANDBY'; }
       }
       renderCounts();
       renderRank();
@@ -246,6 +271,8 @@
       const frac = U.clamp(left / total, 0, 1);
       q.bar.style.width = (frac * 100) + '%';
       q.bar.classList.toggle('low', frac < 0.3);
+      setRing(frac);
+      setRingState(left);
       if (q.tnum) {
         q.tnum.textContent = String(Math.ceil(left / 1000));
         q.tnum.classList.toggle('low', frac < 0.3);

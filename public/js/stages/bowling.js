@@ -34,7 +34,7 @@
     function showIdle() {
       if (podiumShown || ui.querySelector('.stage-title-idle')) return;
       ui.innerHTML = `<div class="stage-title-idle">
-        <div class="sti-emoji">🎳</div>
+        <div class="sti-emoji">${Q.gameIcon('bowling')}</div>
         <div class="sti-name">볼링</div>
         <div class="sti-desc">참가자 전원이 한 프레임(2번의 투구)을 굴립니다 · 스트라이크를 노려라!</div>
         <div class="sti-hint">▶ 시작을 누르면 투구가 시작됩니다</div>
@@ -47,15 +47,15 @@
       podiumShown = true; hideIdle();
       const top = results.slice(0, 3).map((r) => ({ rank: r.rank, name: r.name, color: r.color, detail: `${r.score}핀${r.strike ? ' · STRIKE!' : r.spare ? ' · SPARE!' : ''}` }));
       ui.innerHTML = U.podiumHtml({
-        title: '🎳 볼링 결과',
+        title: '볼링 결과',
         subtitle: '한 프레임 승부! 가장 많은 핀을 쓰러뜨린 선수는?',
-        top, fullLabel: '📋 전체 점수판 보기'
+        top, fullLabel: '전체 점수판 보기'
       });
       const btn = ui.querySelector('[data-podium-full]');
       if (btn) btn.onclick = () => {
-        const medal = (r) => r === 1 ? '🥇' : r === 2 ? '🥈' : r === 3 ? '🥉' : r;
+        const medal = (r) => String(r);
         const rows = results.map((r) => `<tr class="${r.rank <= 3 ? 'top' : ''}"><td class="r-rank">${medal(r.rank)}</td><td><span class="r-color" style="background:${U.escapeHtml(r.color)}"></span>${U.escapeHtml(r.name)}${r.isTeam ? ' <small>(팀)</small>' : ''}${r.isBot ? ' <small>(AI)</small>' : ''}</td><td>${r.rolls.join(' + ')}</td><td class="r-num">${r.score}핀${r.strike ? ' 🔥STRIKE' : r.spare ? ' ✨SPARE' : ''}</td></tr>`).join('');
-        host.showRankModal('📋 볼링 전체 점수판', `<table class="rank-table"><thead><tr><th>순위</th><th>선수</th><th>투구</th><th style="text-align:right">합계</th></tr></thead><tbody>${rows}</tbody></table>`);
+        host.showRankModal('볼링 전체 점수판', `<table class="rank-table"><thead><tr><th>순위</th><th>선수</th><th>투구</th><th style="text-align:right">합계</th></tr></thead><tbody>${rows}</tbody></table>`);
       };
       confetti();
       Q.sfx.win();
@@ -146,34 +146,34 @@
     /* ── drawing ── */
     function drawHall(t) {
       const bg = ctx.createLinearGradient(0, 0, 0, H);
-      bg.addColorStop(0, '#0b1024'); bg.addColorStop(0.5, '#1e1b4b'); bg.addColorStop(1, '#0f172a');
+      bg.addColorStop(0, '#05070D'); bg.addColorStop(0.5, '#0A0E22'); bg.addColorStop(1, '#070A14');
       ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
       // neon sign
       ctx.save();
-      ctx.shadowColor = '#f472b6'; ctx.shadowBlur = 26;
-      ctx.fillStyle = '#f9a8d4'; ctx.font = '900 54px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.fillText('🎳 BOWLING', 40, 60);
+      ctx.shadowColor = '#00F0FF'; ctx.shadowBlur = 26;
+      ctx.fillStyle = '#7DF3FF'; ctx.font = '900 54px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText('BOWLING', 40, 60);
       ctx.restore();
       // back wall stripes
-      ctx.fillStyle = 'rgba(255,255,255,.04)';
+      ctx.fillStyle = 'rgba(0,240,255,.035)';
       for (let i = 0; i < 18; i++) ctx.fillRect(0, 120 + i * 44, 1040, 18);
       // masking unit above pins
-      ctx.fillStyle = '#312e81'; U.roundRect(ctx, 360, 122, 540, 78, 14); ctx.fill();
-      ctx.strokeStyle = '#818cf8'; ctx.lineWidth = 3; U.roundRect(ctx, 360, 122, 540, 78, 14); ctx.stroke();
-      ctx.fillStyle = '#e0e7ff'; ctx.font = '900 36px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('🎳 STRIKE ZONE 🎳', CX, 162);
+      ctx.fillStyle = '#0E1A36'; U.roundRect(ctx, 360, 122, 540, 78, 14); ctx.fill();
+      ctx.strokeStyle = '#00F0FF'; ctx.lineWidth = 3; U.roundRect(ctx, 360, 122, 540, 78, 14); ctx.stroke();
+      ctx.fillStyle = '#E8FAFF'; ctx.font = '900 36px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('STRIKE ZONE', CX, 162);
 
       // gutters
-      ctx.fillStyle = '#0f172a';
+      ctx.fillStyle = '#03060E';
       ctx.beginPath(); ctx.moveTo(214, LANE_BOT + 20); ctx.lineTo(384, 196); ctx.lineTo(388, 196); ctx.lineTo(252, LANE_BOT + 20); ctx.closePath(); ctx.fill();
       ctx.beginPath(); ctx.moveTo(1042, LANE_BOT + 20); ctx.lineTo(872, 196); ctx.lineTo(868, 196); ctx.lineTo(1004, LANE_BOT + 20); ctx.closePath(); ctx.fill();
       // lane
       const lane = ctx.createLinearGradient(0, 196, 0, LANE_BOT + 20);
-      lane.addColorStop(0, '#b45309'); lane.addColorStop(0.4, '#d97706'); lane.addColorStop(1, '#f59e0b');
+      lane.addColorStop(0, '#0E2246'); lane.addColorStop(0.4, '#15305E'); lane.addColorStop(1, '#1E3F72');
       ctx.fillStyle = lane;
       ctx.beginPath(); ctx.moveTo(252, LANE_BOT + 20); ctx.lineTo(388, 196); ctx.lineTo(868, 196); ctx.lineTo(1004, LANE_BOT + 20); ctx.closePath(); ctx.fill();
       // boards
-      ctx.strokeStyle = 'rgba(120,53,15,.55)'; ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(0,240,255,.18)'; ctx.lineWidth = 2;
       for (let i = 1; i < 12; i++) {
         ctx.beginPath();
         ctx.moveTo(U.lerp(252, 1004, i / 12), LANE_BOT + 20);
@@ -182,17 +182,17 @@
       }
       // oil sheen
       const sheen = ctx.createLinearGradient(0, 196, 0, 600);
-      sheen.addColorStop(0, 'rgba(255,255,255,.16)'); sheen.addColorStop(1, 'rgba(255,255,255,0)');
+      sheen.addColorStop(0, 'rgba(0,240,255,.14)'); sheen.addColorStop(1, 'rgba(0,240,255,0)');
       ctx.fillStyle = sheen;
       ctx.beginPath(); ctx.moveTo(300, 640); ctx.lineTo(400, 196); ctx.lineTo(856, 196); ctx.lineTo(956, 640); ctx.closePath(); ctx.fill();
       // arrows
-      ctx.fillStyle = 'rgba(120,53,15,.7)';
+      ctx.fillStyle = 'rgba(0,240,255,.4)';
       for (let i = 0; i < 7; i++) {
         const ax = U.lerp(360, 896, i / 6), ay = 640 - Math.abs(i - 3) * 8;
         ctx.beginPath(); ctx.moveTo(ax, ay - 16); ctx.lineTo(ax + 13, ay + 8); ctx.lineTo(ax - 13, ay + 8); ctx.closePath(); ctx.fill();
       }
       // foul line
-      ctx.strokeStyle = '#fde047'; ctx.lineWidth = 5;
+      ctx.strokeStyle = '#00F0FF'; ctx.lineWidth = 5;
       ctx.beginPath(); ctx.moveTo(258, LANE_BOT - 20); ctx.lineTo(998, LANE_BOT - 20); ctx.stroke();
     }
 
@@ -349,7 +349,7 @@
       ctx.fillText('🎳 볼링', 46, 47);
       if (anim && !anim.landed) {
         ctx.fillStyle = 'rgba(8,15,35,.78)'; U.roundRect(ctx, W / 2 - 190, 16, 380, 52, 26); ctx.fill();
-        ctx.fillStyle = '#fde047'; ctx.font = '900 26px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillStyle = '#7DF3FF'; ctx.font = '900 26px sans-serif'; ctx.textAlign = 'center';
         ctx.fillText(`${anim.d.name} — ${anim.d.roll}구`, W / 2, 43);
       }
     }

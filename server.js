@@ -62,18 +62,39 @@ function hostSocketAuthorized(socket) {
   return !!(cookies[HOST_COOKIE] && cookies[HOST_COOKIE] === HOST_TOKEN);
 }
 
-const LANDING_HTML = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>QR 레크리에이션</title>
-<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b1020;color:#e2e8f0;font-family:system-ui,-apple-system,'Malgun Gothic',sans-serif}
-.card{width:min(420px,92vw);background:#111827;border:1px solid #334155;border-radius:20px;padding:28px;text-align:center}
-h1{font-size:22px;margin:0 0 8px}p{color:#94a3b8;margin:0 0 22px;line-height:1.5}
-a{display:block;text-decoration:none;padding:16px;border-radius:14px;font-weight:800;font-size:18px;margin-top:12px}
-.play{background:#2563eb;color:#fff}.host{background:#1e293b;color:#e2e8f0;border:1px solid #475569}
-small{display:block;margin-top:16px;color:#64748b}</style></head><body>
-<div class="card"><div style="font-size:40px">🎮</div><h1>QR 레크리에이션</h1>
-<p>행사·축제·워크숍용 실시간 무대 게임<br>관객은 아래 버튼으로 참여하세요</p>
-<a class="play" href="/play">📱 관객으로 참여하기</a>
-<a class="host" href="/host">🖥️ 진행자 / 무대 전광판</a>
+const FONT_LINKS = '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Noto+Sans+KR:wght@400;500;700;900&display=swap">';
+const EMBLEM_HTML = '<svg class="emblem" viewBox="0 0 40 40" fill="none" aria-hidden="true"><path d="M20 2.5 35.2 11.2v17.6L20 37.5 4.8 28.8V11.2L20 2.5Z" stroke="url(#eg1)" stroke-width="2"/><path d="M21.6 10.5 13 21.4h5.6L18.4 29.5 27 18.6h-5.6l.2-8.1Z" fill="url(#eg1)"/><defs><linearGradient id="eg1" x1="4" y1="4" x2="36" y2="36" gradientUnits="userSpaceOnUse"><stop stop-color="#00F0FF"/><stop offset="1" stop-color="#8B5CF6"/></linearGradient></defs></svg>';
+
+const LANDING_HTML = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#05070D">
+<title>QR 레크리에이션 — 사이버 e스포츠 HUD</title>${FONT_LINKS}
+<style>
+*{box-sizing:border-box}html,body{min-height:100%}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#05070D;color:#F8FAFC;font-family:"Pretendard Variable","Pretendard","Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;position:relative;overflow:hidden;-webkit-font-smoothing:antialiased}
+body::before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(680px 420px at 86% -8%,rgba(139,92,246,.28),transparent 62%),radial-gradient(620px 460px at -6% 108%,rgba(0,240,255,.18),transparent 58%),repeating-linear-gradient(rgba(0,240,255,.05) 1px,transparent 1px 44px),repeating-linear-gradient(90deg,rgba(0,240,255,.05) 1px,transparent 1px 44px);-webkit-mask-image:radial-gradient(ellipse 85% 80% at 50% 45%,#000 25%,transparent 85%);mask-image:radial-gradient(ellipse 85% 80% at 50% 45%,#000 25%,transparent 85%)}
+.card{position:relative;width:min(440px,94vw);background:rgba(14,20,36,.78);border:1px solid rgba(0,240,255,.24);border-radius:22px;padding:30px 26px 26px;text-align:center;box-shadow:0 0 70px -26px rgba(0,240,255,.6),0 34px 70px -34px rgba(0,0,0,.95),inset 0 1px 0 rgba(0,240,255,.12);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.card::before,.card::after{content:"";position:absolute;width:26px;height:26px;pointer-events:none;opacity:.85}
+.card::before{left:-1px;top:-1px;border-left:2px solid #00F0FF;border-top:2px solid #00F0FF;border-top-left-radius:22px}
+.card::after{right:-1px;bottom:-1px;border-right:2px solid #8B5CF6;border-bottom:2px solid #8B5CF6;border-bottom-right-radius:22px}
+.emblem{width:74px;height:74px;filter:drop-shadow(0 0 18px rgba(0,240,255,.65));margin-bottom:6px}
+.kicker{font-family:"Space Grotesk",sans-serif;font-size:11px;letter-spacing:.24em;color:#7DF3FF;text-transform:uppercase;margin:0 0 6px}
+h1{font-family:"Space Grotesk","Noto Sans KR",sans-serif;font-size:26px;font-weight:700;letter-spacing:.01em;margin:0 0 10px;background:linear-gradient(100deg,#F8FAFC 20%,#67E8F9 68%,#C4B5FD 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+p{color:#94A3B8;margin:0 0 22px;line-height:1.6;font-size:14.5px;font-weight:600}
+p b{color:#CBD5E1}
+a{display:flex;align-items:center;justify-content:center;gap:10px;text-decoration:none;padding:16px;border-radius:14px;font-weight:800;font-size:17px;margin-top:12px;transition:transform .08s ease,filter .15s ease,box-shadow .15s ease;letter-spacing:.01em}
+a:active{transform:scale(.985)}
+a svg{width:19px;height:19px;flex:0 0 auto}
+.play{background:linear-gradient(135deg,#00C8E0,#7C3AED);color:#fff;border:1px solid rgba(0,240,255,.55);box-shadow:0 14px 34px -14px rgba(0,240,255,.85),inset 0 1px 0 rgba(255,255,255,.25)}
+.play:hover{filter:brightness(1.1);box-shadow:0 0 30px -6px rgba(0,240,255,.7)}
+.host{background:rgba(20,28,50,.82);color:#E2E8F0;border:1px solid rgba(0,240,255,.28)}
+.host:hover{border-color:rgba(0,240,255,.6);box-shadow:0 0 24px -10px rgba(0,240,255,.6)}
+small{display:block;margin-top:18px;color:#64748B;font-size:12px;letter-spacing:.02em}
+</style></head><body>
+<div class="card">${EMBLEM_HTML}
+<p class="kicker">Cyber Esports HUD</p>
+<h1>QR 레크리에이션</h1>
+<p>행사·축제·워크숍용 <b>실시간 무대 게임</b><br>관객은 아래 버튼으로 참여하세요</p>
+<a class="play" href="/play"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2.5"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>관객으로 참여하기</a>
+<a class="host" href="/host"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>진행자 / 무대 전광판</a>
 <small>진행자 화면은 행사 진행자만 사용하세요</small></div></body></html>`;
 
 app.get('/', (req, res) => { res.type('html').send(LANDING_HTML); });
@@ -83,9 +104,22 @@ app.get('/host', (req, res) => {
     res.setHeader('Set-Cookie', HOST_COOKIE + '=' + HOST_TOKEN + '; Path=/; HttpOnly; SameSite=Lax');
     return res.sendFile(path.join(__dirname, 'public', 'host.html'));
   }
-  res.status(403).type('html').send(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>진행자 인증</title>
-<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b1020;color:#e2e8f0;font-family:system-ui,sans-serif}.card{width:min(380px,90vw);background:#111827;border:1px solid #334155;border-radius:18px;padding:24px;text-align:center}input{width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #475569;background:#0f172a;color:#fff;font-size:16px;margin:12px 0}button{width:100%;padding:12px;border:0;border-radius:10px;background:#2563eb;color:#fff;font-weight:800;font-size:16px}</style></head>
-<body><form class="card" method="get" action="/host"><div style="font-size:34px">🔒</div><h2>진행자 인증</h2><p style="color:#94a3b8">호스트 키를 입력하세요</p><input name="key" type="password" autocomplete="off" autofocus placeholder="HOST_KEY"><button type="submit">입장</button></form></body></html>`);
+  res.status(403).type('html').send(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#05070D"><title>진행자 인증 — QR 레크리에이션</title>${FONT_LINKS}
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#05070D;color:#F8FAFC;font-family:"Pretendard Variable","Pretendard","Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;position:relative;overflow:hidden}
+body::before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(620px 420px at 88% -6%,rgba(139,92,246,.26),transparent 62%),radial-gradient(560px 420px at -8% 108%,rgba(0,240,255,.16),transparent 58%),repeating-linear-gradient(rgba(0,240,255,.05) 1px,transparent 1px 44px),repeating-linear-gradient(90deg,rgba(0,240,255,.05) 1px,transparent 1px 44px);-webkit-mask-image:radial-gradient(ellipse 85% 80% at 50% 45%,#000 25%,transparent 85%);mask-image:radial-gradient(ellipse 85% 80% at 50% 45%,#000 25%,transparent 85%)}
+.card{position:relative;width:min(400px,94vw);background:rgba(14,20,36,.8);border:1px solid rgba(0,240,255,.26);border-radius:22px;padding:28px 24px 24px;text-align:center;box-shadow:0 0 60px -24px rgba(0,240,255,.55),0 30px 70px -34px rgba(0,0,0,.95);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.lock{width:58px;height:58px;margin:0 auto 12px;display:flex;align-items:center;justify-content:center;border-radius:16px;background:linear-gradient(160deg,rgba(0,240,255,.16),rgba(139,92,246,.2));border:1px solid rgba(0,240,255,.45);color:#00F0FF;filter:drop-shadow(0 0 14px rgba(0,240,255,.55))}
+.lock svg{width:28px;height:28px}
+.kicker{font-family:"Space Grotesk",sans-serif;font-size:10.5px;letter-spacing:.24em;color:#7DF3FF;margin:0 0 4px;text-transform:uppercase}
+h2{font-family:"Space Grotesk","Noto Sans KR",sans-serif;font-size:22px;font-weight:700;margin:0 0 6px}
+p{color:#94A3B8;margin:0 0 6px;font-size:14px;font-weight:600}
+input{width:100%;box-sizing:border-box;padding:13px 14px;border-radius:12px;border:1px solid rgba(0,240,255,.25);background:rgba(6,10,20,.92);color:#fff;font-size:16px;font-weight:700;margin:14px 0 12px;outline:none;font-family:inherit;text-align:center;letter-spacing:.08em}
+input:focus{border-color:#00F0FF;box-shadow:0 0 0 4px rgba(0,240,255,.16)}
+button{width:100%;padding:13px;border:1px solid rgba(0,240,255,.55);border-radius:12px;background:linear-gradient(135deg,#00C8E0,#7C3AED);color:#fff;font-weight:800;font-size:16px;font-family:inherit;letter-spacing:.02em;box-shadow:0 10px 26px -12px rgba(0,240,255,.85)}
+button:active{transform:scale(.985)}
+</style></head>
+<body><form class="card" method="get" action="/host"><div class="lock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div><p class="kicker">Host Access</p><h2>진행자 인증</h2><p>호스트 키를 입력하세요</p><input name="key" type="password" autocomplete="off" autofocus placeholder="HOST_KEY"><button type="submit">입장</button></form></body></html>`);
 });
 app.get('/play', (req, res) => res.sendFile(path.join(__dirname, 'public', 'play.html')));
 app.use(express.static(path.join(__dirname, 'public'), { index: false }));

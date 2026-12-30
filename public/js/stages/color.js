@@ -16,7 +16,7 @@
 
     function buildIdle() {
       ui.innerHTML = `<div class="stage-title-idle">
-        <div class="sti-emoji">🌈</div>
+        <div class="sti-emoji">${Q.gameIcon('color')}</div>
         <div class="sti-name">색깔 눈치 게임</div>
         <div class="sti-desc">글자가 아니라 "색깔"을 찾아라! 틀리면 탈락</div>
         <div class="sti-hint">▶ 시작을 누르면 라운드가 자동으로 진행됩니다</div>
@@ -65,7 +65,7 @@
 
     function buildWaiting() {
       ui.innerHTML = `<div class="stage-title-idle">
-        <div class="sti-emoji">🌈</div>
+        <div class="sti-emoji">${Q.gameIcon('color')}</div>
         <div class="sti-name">준비 중…</div>
         <div class="sti-desc">곧 첫 번째 라운드가 시작됩니다! 색깔을 눈 크게 뜨고 보세요</div>
       </div>`;
@@ -75,7 +75,7 @@
 
     function buildFinished(results) {
       if (!results || !results.length) {
-        ui.innerHTML = `<div class="stage-title-idle"><div class="sti-emoji">🏁</div><div class="sti-name">게임 종료</div><div class="sti-desc">참가자가 없어 결과가 없습니다</div></div>`;
+        ui.innerHTML = `<div class="stage-title-idle"><div class="sti-emoji">${Q.icon('racing')}</div><div class="sti-name">게임 종료</div><div class="sti-desc">참가자가 없어 결과가 없습니다</div></div>`;
         q = {}; viewKey = 'finished-empty';
         return;
       }
@@ -85,7 +85,7 @@
       }));
       const rest = results.slice(3, 9).map((r) => `${r.rank}위 ${U.escapeHtml(r.nickname)} (${r.score}점)`).join(' · ');
       ui.innerHTML = U.podiumHtml({
-        title: '🌈 색깔 눈치 게임 결과',
+        title: '색깔 눈치 게임 결과',
         subtitle: g.teamMode ? '단체전 팀 순위' : `${g.maxRounds}라운드 도전 · 끝까지 살아남은 승자!`,
         top
       }) + (rest ? `<div class="ten-rest">${rest}</div>` : '');

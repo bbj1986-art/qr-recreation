@@ -99,7 +99,7 @@
     function showIdle() {
       if (podiumShown || ui.querySelector('.stage-title-idle')) return;
       ui.innerHTML = `<div class="stage-title-idle">
-        <div class="sti-emoji">🏎️</div>
+        <div class="sti-emoji">${Q.gameIcon('kart')}</div>
         <div class="sti-name">팀 카트 레이스</div>
         <div class="sti-desc">관객은 /play 화면을 두드려 카트를 부스트! 3랩을 먼저 완주하라</div>
         <div class="sti-hint">▶ 시작을 누르면 3초 카운트다운 후 출발</div>
@@ -113,17 +113,17 @@
       const diffLabel = (state.settings && Q.DIFFICULTIES.find((d) => d.id === state.settings.difficulty) || {}).label || '';
       const top = results.slice(0, 3).map((r) => ({ rank: r.rank, name: r.name, color: r.color, detail: r.finishTime != null ? U.formatTime(r.finishTime) : '미완주' }));
       ui.innerHTML = U.podiumHtml({
-        title: '🏎️ 카트 레이스 결과',
+        title: '카트 레이스 결과',
         subtitle: `3랩 · ${state.settings.teamMode ? '단체전' : '개인전'} · 난이도 ${diffLabel}`,
-        top, fullLabel: '📋 전체 순위 보기'
+        top, fullLabel: '전체 순위 보기'
       });
       const btn = ui.querySelector('[data-podium-full]');
       if (btn) btn.onclick = () => {
-        const medal = (r) => r === 1 ? '🥇' : r === 2 ? '🥈' : r === 3 ? '🥉' : r;
+        const medal = (r) => String(r);
         const rows = results.map((r) =>
           `<tr class="${r.rank <= 3 ? 'top' : ''}"><td class="r-rank">${medal(r.rank)}</td><td><span class="r-color" style="background:${U.escapeHtml(r.color)}"></span>${U.escapeHtml(r.name)}${r.isTeam ? ' <small>(팀)</small>' : ''}${r.isBot ? ' <small>(AI)</small>' : ''}</td><td>${r.finishTime != null ? U.formatTime(r.finishTime) : `미완주 (${r.dist}m)`}</td><td class="r-num">${r.taps}회</td></tr>`
         ).join('');
-        host.showRankModal('📋 카트 레이스 전체 순위', `<table class="rank-table"><thead><tr><th>순위</th><th>참가자</th><th>기록</th><th style="text-align:right">부스트</th></tr></thead><tbody>${rows}</tbody></table>`);
+        host.showRankModal('카트 레이스 전체 순위', `<table class="rank-table"><thead><tr><th>순위</th><th>참가자</th><th>기록</th><th style="text-align:right">부스트</th></tr></thead><tbody>${rows}</tbody></table>`);
       };
       confetti = [];
       for (let i = 0; i < 190; i++) confetti.push({ x: Math.random() * W, y: -30 - Math.random() * H * 0.7, vx: (Math.random() - .5) * 90, vy: 140 + Math.random() * 200, rot: Math.random() * 6, vr: (Math.random() - .5) * 8, w: 10 + Math.random() * 12, h: 6 + Math.random() * 8, color: Q.PALETTE[Math.floor(Math.random() * Q.PALETTE.length)] });
@@ -155,27 +155,27 @@
     /* ── drawing ── */
     function drawField(t) {
       const bg = ctx.createLinearGradient(0, 0, 0, H);
-      bg.addColorStop(0, '#14532d'); bg.addColorStop(1, '#166534');
+      bg.addColorStop(0, '#070C18'); bg.addColorStop(1, '#0A1126');
       ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
       // mowing stripes
-      ctx.fillStyle = 'rgba(255,255,255,.035)';
+      ctx.fillStyle = 'rgba(0,240,255,.03)';
       for (let x = 0; x < W; x += 160) ctx.fillRect(x, 0, 80, H);
       // infield lake
       const lake = ctx.createRadialGradient(790, 470, 20, 790, 470, 190);
-      lake.addColorStop(0, '#7dd3fc'); lake.addColorStop(1, '#0284c7');
+      lake.addColorStop(0, '#0B4A66'); lake.addColorStop(1, '#051A2E');
       ctx.fillStyle = lake;
       ctx.beginPath(); ctx.ellipse(790, 470, 170, 118, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = '#e0f2fe'; ctx.lineWidth = 5; ctx.beginPath(); ctx.ellipse(790, 470, 170, 118, 0, 0, Math.PI * 2); ctx.stroke();
-      ctx.fillStyle = 'rgba(255,255,255,.35)';
+      ctx.strokeStyle = 'rgba(0,240,255,.65)'; ctx.lineWidth = 5; ctx.beginPath(); ctx.ellipse(790, 470, 170, 118, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = 'rgba(0,240,255,.28)';
       for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.ellipse(720 + k * 55, 450 + k * 14 + Math.sin(t * 2 + k) * 4, 26, 4, 0, 0, Math.PI * 2); ctx.fill(); }
       // infield tree & text
       drawTree(790, 430, 1.0);
-      ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.font = '900 40px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.strokeStyle = 'rgba(8,15,35,.6)'; ctx.lineWidth = 8;
-      ctx.strokeText('🏁 KART RACE', 790, 530); ctx.fillText('🏁 KART RACE', 790, 530);
+      ctx.fillStyle = '#7DF3FF'; ctx.font = '900 40px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.strokeStyle = 'rgba(5,7,13,.8)'; ctx.lineWidth = 8;
+      ctx.strokeText('KART RACE', 790, 530); ctx.fillText('KART RACE', 790, 530);
 
       // grandstand bottom
-      ctx.fillStyle = '#1e293b'; U.roundRect(ctx, 300, 824, 1000, 58, 14); ctx.fill();
+      ctx.fillStyle = '#0A0F1E'; U.roundRect(ctx, 300, 824, 1000, 58, 14); ctx.fill();
       for (let i = 0; i < 30; i++) {
         ctx.fillStyle = Q.PALETTE[(i * 5) % Q.PALETTE.length];
         ctx.beginPath(); ctx.arc(330 + i * 32, 846 + (i % 2) * 14 + Math.sin(t * 4 + i) * 2, 7, 0, Math.PI * 2); ctx.fill();
@@ -187,21 +187,21 @@
       // tyre stacks
       const tyres = [[84, 470], [1516, 470], [430, 812], [1170, 812]];
       tyres.forEach(([x, y]) => {
-        ctx.fillStyle = '#0f172a'; ctx.beginPath(); ctx.arc(x, y, 17, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#0A0F1E'; ctx.beginPath(); ctx.arc(x, y, 17, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#8B5CF6'; ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.fill();
       });
     }
 
     function drawTree(x, y, s) {
-      ctx.fillStyle = '#78350f'; ctx.fillRect(x - 7 * s, y - 10 * s, 14 * s, 40 * s);
-      ctx.fillStyle = '#22c55e'; ctx.beginPath(); ctx.arc(x, y - 34 * s, 30 * s, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#16a34a'; ctx.beginPath(); ctx.arc(x - 20 * s, y - 14 * s, 22 * s, 0, Math.PI * 2); ctx.arc(x + 22 * s, y - 16 * s, 22 * s, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#1B2748'; ctx.fillRect(x - 7 * s, y - 10 * s, 14 * s, 40 * s);
+      ctx.fillStyle = '#0F2E3A'; ctx.beginPath(); ctx.arc(x, y - 34 * s, 30 * s, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#123A48'; ctx.beginPath(); ctx.arc(x - 20 * s, y - 14 * s, 22 * s, 0, Math.PI * 2); ctx.arc(x + 22 * s, y - 16 * s, 22 * s, 0, Math.PI * 2); ctx.fill();
     }
 
     function drawTrack(t) {
       ctx.lineJoin = 'round'; ctx.lineCap = 'round';
       // outer border & kerb
-      ctx.strokeStyle = '#0b1220'; ctx.lineWidth = 108; ctx.stroke(trackPath);
+      ctx.strokeStyle = '#05070D'; ctx.lineWidth = 108; ctx.stroke(trackPath);
       ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 100; ctx.stroke(trackPath);
       // red kerb dashes (visible at edges)
       ctx.save();
@@ -212,7 +212,7 @@
       ctx.strokeStyle = '#3f4c61'; ctx.lineWidth = 70; ctx.stroke(trackPath);
       // center dashed line
       ctx.save();
-      ctx.setLineDash([30, 34]); ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 4; ctx.stroke(trackPath);
+      ctx.setLineDash([30, 34]); ctx.strokeStyle = 'rgba(0,240,255,.5)'; ctx.lineWidth = 4; ctx.stroke(trackPath);
       ctx.restore();
 
       // start / finish line at u = 0
@@ -222,16 +222,16 @@
       const cell = 11;
       for (let r = 0; r < 8; r++) {
         for (let c = 0; c < 2; c++) {
-          ctx.fillStyle = ((r + c) % 2 === 0) ? '#0f172a' : '#ffffff';
+          ctx.fillStyle = ((r + c) % 2 === 0) ? '#05070D' : '#E8FAFF';
           ctx.fillRect(-cell + c * cell, -44 + r * cell, cell, cell);
         }
       }
       ctx.restore();
       // start banner
-      ctx.fillStyle = 'rgba(8,15,35,.82)'; U.roundRect(ctx, sp.x - 104, sp.y - 118, 208, 40, 12); ctx.fill();
-      ctx.strokeStyle = '#facc15'; ctx.lineWidth = 3; U.roundRect(ctx, sp.x - 104, sp.y - 118, 208, 40, 12); ctx.stroke();
-      ctx.fillStyle = '#facc15'; ctx.font = '900 22px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('🏁 START / FINISH', sp.x, sp.y - 97);
+      ctx.fillStyle = 'rgba(14,20,36,.88)'; U.roundRect(ctx, sp.x - 104, sp.y - 118, 208, 40, 12); ctx.fill();
+      ctx.strokeStyle = '#00F0FF'; ctx.lineWidth = 3; U.roundRect(ctx, sp.x - 104, sp.y - 118, 208, 40, 12); ctx.stroke();
+      ctx.fillStyle = '#00F0FF'; ctx.font = '900 22px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('START / FINISH', sp.x, sp.y - 97);
     }
 
     function drawKart(p, info, l, t, i, isLeader) {
@@ -312,7 +312,7 @@
         ctx.save();
         ctx.fillStyle = 'rgba(2,6,23,.45)'; ctx.fillRect(0, 0, W, H);
         ctx.translate(W / 2, H / 2); ctx.scale(scale, scale);
-        ctx.fillStyle = '#fde047'; ctx.font = '900 220px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#00F0FF'; ctx.font = '900 220px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 16; ctx.strokeText(String(n), 0, 0); ctx.fillText(String(n), 0, 0);
         ctx.font = '900 44px sans-serif'; ctx.fillStyle = '#fff';
         ctx.strokeText('🏎️ 카트 레이스 — 준비!', 0, 190); ctx.fillText('🏎️ 카트 레이스 — 준비!', 0, 190);
@@ -320,7 +320,7 @@
         if (prevCountSec !== n) { prevCountSec = n; Q.sfx.tick(); }
       } else if (frame.status === 'racing' && frame.elapsed < 950) {
         ctx.save(); ctx.globalAlpha = 1 - frame.elapsed / 950;
-        ctx.fillStyle = '#22c55e'; ctx.font = '900 230px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#34D399'; ctx.font = '900 230px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.strokeStyle = '#052e16'; ctx.lineWidth = 18;
         ctx.strokeText('GO!', W / 2, H / 2); ctx.fillText('GO!', W / 2, H / 2);
         ctx.restore();
@@ -333,7 +333,7 @@
       if (frame.status === 'racing' || frame.status === 'finished') {
         ctx.fillStyle = 'rgba(8,15,35,.78)'; U.roundRect(ctx, W / 2 - 200, 16, 400, 52, 26); ctx.fill();
         ctx.strokeStyle = 'rgba(148,163,184,.4)'; ctx.lineWidth = 2; U.roundRect(ctx, W / 2 - 200, 16, 400, 52, 26); ctx.stroke();
-        ctx.fillStyle = '#fde047'; ctx.font = '900 29px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillStyle = '#7DF3FF'; ctx.font = '900 29px sans-serif'; ctx.textAlign = 'center';
         ctx.fillText(`⏱ ${(frame.elapsed / 1000).toFixed(2)}초 · ${frame.laps}랩`, W / 2, 43);
 
         // leaderboard top-right (캐시된 순위 사용 — 매 프레임 정렬 제거)

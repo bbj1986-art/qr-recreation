@@ -58,7 +58,7 @@
     function showIdle() {
       if (podiumShown || ui.querySelector('.stage-title-idle')) return;
       ui.innerHTML = `<div class="stage-title-idle">
-        <div class="sti-emoji">❄️</div>
+        <div class="sti-emoji">${Q.gameIcon('snow')}</div>
         <div class="sti-name">눈싸움</div>
         <div class="sti-desc">관객은 /play에서 [❄️ 눈뭉치 던지기]로 상대 눈사람을 공격! HP가 0이면 OUT</div>
         <div class="sti-hint">▶ 시작을 누르면 눈싸움이 시작됩니다</div>
@@ -74,15 +74,15 @@
         detail: r.alive ? `🏆 생존 · HP ${r.hp}` : `HP 0 · ${r.hitDealt} 데미지`
       }));
       ui.innerHTML = U.podiumHtml({
-        title: '❄️ 눈싸움 결과',
+        title: '눈싸움 결과',
         subtitle: `${state.settings.teamMode ? '단체전' : '개인전'} · 최후의 눈사람은?`,
-        top, fullLabel: '📋 전체 순위 보기'
+        top, fullLabel: '전체 순위 보기'
       });
       const btn = ui.querySelector('[data-podium-full]');
       if (btn) btn.onclick = () => {
-        const medal = (r) => r === 1 ? '🥇' : r === 2 ? '🥈' : r === 3 ? '🥉' : r;
+        const medal = (r) => String(r);
         const rows = results.map((r) => `<tr class="${r.rank <= 3 ? 'top' : ''}"><td class="r-rank">${medal(r.rank)}</td><td><span class="r-color" style="background:${U.escapeHtml(r.color)}"></span>${U.escapeHtml(r.name)}${r.isTeam ? ' <small>(팀)</small>' : ''}${r.isBot ? ' <small>(AI)</small>' : ''}</td><td>${r.alive ? '생존' : (r.koAt != null ? (r.koAt / 1000).toFixed(1) + '초에 OUT' : 'OUT')}</td><td class="r-num">HP ${r.hp}</td><td class="r-num">${r.thrown}회 · ${r.hitDealt} 피해</td></tr>`).join('');
-        host.showRankModal('📋 눈싸움 전체 순위', `<table class="rank-table"><thead><tr><th>순위</th><th>눈사람</th><th>결과</th><th style="text-align:right">체력</th><th style="text-align:right">전적</th></tr></thead><tbody>${rows}</tbody></table>`);
+        host.showRankModal('눈싸움 전체 순위', `<table class="rank-table"><thead><tr><th>순위</th><th>눈사람</th><th>결과</th><th style="text-align:right">체력</th><th style="text-align:right">전적</th></tr></thead><tbody>${rows}</tbody></table>`);
       };
       confetti = [];
       for (let i = 0; i < 160; i++) confetti.push({ x: Math.random() * W, y: -30 - Math.random() * H * 0.6, vx: (Math.random() - .5) * 80, vy: 120 + Math.random() * 180, rot: Math.random() * 6, vr: (Math.random() - .5) * 8, w: 10 + Math.random() * 12, h: 6 + Math.random() * 8, color: i % 2 ? '#ffffff' : Q.PALETTE[i % Q.PALETTE.length] });
@@ -177,16 +177,16 @@
     /* ── drawing ── */
     function drawWinter(t) {
       const sky = ctx.createLinearGradient(0, 0, 0, 520);
-      sky.addColorStop(0, '#1e3a8a'); sky.addColorStop(0.55, '#60a5fa'); sky.addColorStop(1, '#dbeafe');
+      sky.addColorStop(0, '#05070D'); sky.addColorStop(0.55, '#101A3A'); sky.addColorStop(1, '#1F1B4B');
       ctx.fillStyle = sky; ctx.fillRect(0, 0, W, 520);
       // moon
-      ctx.fillStyle = 'rgba(255,255,255,.92)'; ctx.beginPath(); ctx.arc(1380, 110, 56, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = 'rgba(219,234,254,.4)'; ctx.beginPath(); ctx.arc(1380, 110, 86, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#dbeafe'; ctx.beginPath(); ctx.arc(1380, 110, 56, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(0,240,255,.16)'; ctx.beginPath(); ctx.arc(1380, 110, 96, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(0,240,255,.25)'; ctx.beginPath(); ctx.arc(1380, 110, 70, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#E8FAFF'; ctx.beginPath(); ctx.arc(1380, 110, 52, 0, Math.PI * 2); ctx.fill();
       // distant mountains
-      ctx.fillStyle = '#93c5fd';
+      ctx.fillStyle = '#141E40';
       ctx.beginPath(); ctx.moveTo(0, 470); ctx.lineTo(220, 300); ctx.lineTo(420, 430); ctx.lineTo(640, 280); ctx.lineTo(900, 450); ctx.lineTo(1150, 320); ctx.lineTo(1420, 460); ctx.lineTo(1600, 380); ctx.lineTo(1600, 520); ctx.lineTo(0, 520); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = '#e0f2fe';
+      ctx.fillStyle = '#3A4C8C';
       ctx.beginPath(); ctx.moveTo(220, 300); ctx.lineTo(280, 344); ctx.lineTo(240, 350); ctx.lineTo(200, 340); ctx.lineTo(160, 352); ctx.closePath(); ctx.fill();
       ctx.beginPath(); ctx.moveTo(640, 280); ctx.lineTo(710, 328); ctx.lineTo(660, 334); ctx.lineTo(620, 320); ctx.lineTo(580, 336); ctx.closePath(); ctx.fill();
       // pine trees
@@ -194,13 +194,13 @@
       pines.forEach(([x, y, s]) => drawPine(x, y, s));
       // snow ground
       const snow = ctx.createLinearGradient(0, 470, 0, H);
-      snow.addColorStop(0, '#f8fafc'); snow.addColorStop(0.5, '#e0f2fe'); snow.addColorStop(1, '#bae6fd');
+      snow.addColorStop(0, '#1B2A55'); snow.addColorStop(0.5, '#111E42'); snow.addColorStop(1, '#0A1430');
       ctx.fillStyle = snow;
       ctx.beginPath(); ctx.moveTo(0, 500);
       for (let x = 0; x <= W; x += 40) ctx.lineTo(x, 480 + Math.sin(x * 0.007 + 0.6) * 26 + Math.sin(x * 0.02) * 8);
       ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath(); ctx.fill();
       // snow drifts highlights
-      ctx.fillStyle = 'rgba(255,255,255,.7)';
+      ctx.fillStyle = 'rgba(0,240,255,.08)';
       for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.ellipse(180 + i * 420, 760 + (i % 2) * 70, 240, 40, 0, 0, Math.PI * 2); ctx.fill(); }
       // snow forts (decor)
       drawFort(70, 700, 1); drawFort(1420, 700, -1);
@@ -217,12 +217,12 @@
     }
 
     function drawPine(x, y, s) {
-      ctx.fillStyle = '#78350f'; ctx.fillRect(x - 8 * s, y - 20 * s, 16 * s, 50 * s);
+      ctx.fillStyle = '#1B2748'; ctx.fillRect(x - 8 * s, y - 20 * s, 16 * s, 50 * s);
       for (let k = 0; k < 3; k++) {
         const w = (70 - k * 16) * s, h = 56 * s, ty = y - 14 * s - k * 42 * s;
-        ctx.fillStyle = k % 2 ? '#166534' : '#15803d';
+        ctx.fillStyle = k % 2 ? '#0E2A36' : '#113442';
         ctx.beginPath(); ctx.moveTo(x, ty - h); ctx.lineTo(x + w / 2, ty); ctx.lineTo(x - w / 2, ty); ctx.closePath(); ctx.fill();
-        ctx.fillStyle = '#f0f9ff';
+        ctx.fillStyle = '#7DF3FF';
         ctx.beginPath(); ctx.moveTo(x, ty - h); ctx.lineTo(x + w * 0.24, ty - h * 0.45); ctx.lineTo(x, ty - h * 0.55); ctx.lineTo(x - w * 0.24, ty - h * 0.45); ctx.closePath(); ctx.fill();
       }
     }
@@ -232,9 +232,9 @@
         for (let c = 0; c < 4 - (r === 2 ? 1 : 0); c++) {
           const bx = x + dir * (c * 62 + (r % 2) * 30);
           const by = y - r * 34;
-          ctx.fillStyle = r % 2 ? '#e0f2fe' : '#f8fafc';
+          ctx.fillStyle = r % 2 ? '#1A2A55' : '#22356A';
           U.roundRect(ctx, bx, by, 58, 32, 8); ctx.fill();
-          ctx.strokeStyle = '#93c5fd'; ctx.lineWidth = 2; U.roundRect(ctx, bx, by, 58, 32, 8); ctx.stroke();
+          ctx.strokeStyle = 'rgba(0,240,255,.45)'; ctx.lineWidth = 2; U.roundRect(ctx, bx, by, 58, 32, 8); ctx.stroke();
         }
       }
     }

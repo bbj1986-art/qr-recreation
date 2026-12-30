@@ -50,7 +50,7 @@
   /* ─────────── Build game grid ─────────── */
   function buildGameGrid() {
     els.gameGrid.innerHTML = Q.GAMES.map((g) =>
-      `<button type="button" class="game-btn" data-id="${g.id}" title="${esc(g.desc)}"><span class="gb-emoji">${g.emoji}</span><span class="gb-name">${esc(g.name)}</span></button>`
+      `<button type="button" class="game-btn" data-id="${g.id}" title="${esc(g.desc)}"><span class="gb-emoji">${Q.gameIcon(g.id)}</span><span class="gb-name">${esc(g.name)}</span></button>`
     ).join('');
     els.gameGrid.querySelectorAll('.game-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -96,7 +96,7 @@
     $('qrBtn').addEventListener('click', openQr);
     $('qrCopyBtn').addEventListener('click', () => {
       const url = location.origin + '/play';
-      if (navigator.clipboard) navigator.clipboard.writeText(url).then(() => showToast('참여 주소를 복사했습니다! 📋')).catch(() => {});
+      if (navigator.clipboard) navigator.clipboard.writeText(url).then(() => showToast('참여 주소를 복사했습니다!')).catch(() => {});
       else showToast(url);
     });
     $('qrDownloadBtn').addEventListener('click', () => {
@@ -111,7 +111,7 @@
       else document.exitFullscreen();
     });
     document.addEventListener('fullscreenchange', () => {
-      $('fullBtn').textContent = document.fullscreenElement ? '⛶ 전체화면 종료' : '⛶ 무대 전체화면';
+      $('fullBtn').innerHTML = Q.icon(document.fullscreenElement ? 'minimize' : 'fullscreen') + '<span>' + (document.fullscreenElement ? '전체화면 종료' : '무대 전체화면') + '</span>';
     });
     // Modal close
     document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => closeModal(b.dataset.close)));
@@ -164,7 +164,7 @@
     if (sel.dataset.sig === sig) return;
     sel.dataset.sig = sig;
     const prev = sel.value;
-    sel.innerHTML = g.racers.map((r) => `<option value="${esc(r.id)}">${r.isTeam ? '🚩 ' : (r.isBot ? '🤖 ' : '👤 ')}${esc(r.name)}</option>`).join('');
+    sel.innerHTML = g.racers.map((r) => `<option value="${esc(r.id)}">${r.isTeam ? '[팀] ' : (r.isBot ? '[AI] ' : '')}${esc(r.name)}</option>`).join('');
     if (prev && g.racers.some((r) => r.id === prev)) sel.value = prev;
   }
   function remainSec(endsAt) { return Math.max(0, (endsAt - Date.now()) / 1000).toFixed(1); }
@@ -176,9 +176,9 @@
         return `
           <div class="gc-row">
             <select id="gcRacerSel" class="gc-select"></select>
-            <button class="btn primary" data-act="row">🚣 호스트 젓기</button>
+            <button class="btn primary" data-act="row">${Q.icon('rowing')} 호스트 젓기</button>
           </div>
-          <div class="gc-row"><button class="btn danger" data-act="end">🏁 레이스 종료</button></div>
+          <div class="gc-row"><button class="btn danger" data-act="end">${Q.icon('racing')} 레이스 종료</button></div>
           <div class="gc-status" id="gcStatus"></div>
           <div class="gc-hint">관객은 <b>/play</b> 화면을 계속 두드려 젓습니다. 최고 속도가 제한되어 아무리 빨리 눌러도 100m에 약 27~30초가 걸립니다. 출발 5초 후 <b>TOP 5 줌인 카메라</b>로 전환되고, 완주하면 시상대와 <b>전체 순위 보기</b>가 나타납니다.</div>`;
       },
@@ -207,9 +207,9 @@
         return `
           <div class="gc-row">
             <select id="gcRacerSel" class="gc-select"></select>
-            <button class="btn primary" data-act="boost">🔥 호스트 부스트</button>
+            <button class="btn primary" data-act="boost">${Q.icon('flame')} 호스트 부스트</button>
           </div>
-          <div class="gc-row"><button class="btn danger" data-act="end">🏁 레이스 종료</button></div>
+          <div class="gc-row"><button class="btn danger" data-act="end">${Q.icon('racing')} 레이스 종료</button></div>
           <div class="gc-status" id="gcStatus"></div>
           <div class="gc-hint">관객은 <b>/play</b> 화면을 두드려 부스트합니다. 3랩(300m)을 돌면 완주! 팀전에서는 팀원들의 탭이 합산됩니다.</div>`;
       },
@@ -236,9 +236,9 @@
       build() {
         return `
           <div class="gc-row">
-            <button class="btn primary" data-act="draw">🎲 다음 공 뽑기</button>
-            <button class="btn" data-act="auto">🔁 자동 추첨</button>
-            <button class="btn danger" data-act="finish">🏁 추첨 종료</button>
+            <button class="btn primary" data-act="draw">${Q.icon('lotto')} 다음 공 뽑기</button>
+            <button class="btn" data-act="auto">${Q.icon('reset')} 자동 추첨</button>
+            <button class="btn danger" data-act="finish">${Q.icon('racing')} 추첨 종료</button>
           </div>
           <div class="gc-status" id="gcStatus"></div>
           <div class="gc-hint">추첨 풀: <b>번호(1~참가자 수)</b> / <b>이름 목록</b> / <b>QR 참여자 닉네임</b> 중 선택. [▶ 시작]을 누르면 첫 공이 뽑히고, 4.3초 간격 자동 추첨도 가능합니다.</div>`;
@@ -251,7 +251,7 @@
       update(root, g) {
         const s = root.querySelector('#gcStatus');
         const autoBtn = root.querySelector('[data-act="auto"]');
-        if (autoBtn) autoBtn.textContent = g.auto ? '⏸ 자동 추첨 끄기' : '🔁 자동 추첨';
+        if (autoBtn) autoBtn.innerHTML = g.auto ? Q.icon('pause') + ' 자동 추첨 끄기' : Q.icon('reset') + ' 자동 추첨';
         const drawnLabels = (g.drawn || []).map((d) => d.label).join(', ');
         let txt = `풀 ${g.poolSize}개 · 남음 ${g.remaining}개 · 뽑음 ${(g.drawn || []).length} / ${g.drawCount}`;
         if (g.status === 'ready') txt = `준비 완료 — ${txt}. [▶ 시작]을 누르면 추첨이 시작됩니다.`;
@@ -290,10 +290,10 @@
             </label>
           </div>
           <div class="gc-row" style="margin-top:8px;flex-wrap:wrap">
-            <button class="btn green" data-act="start">▶ 문제 시작</button>
-            <button class="btn amber" data-act="reveal">📢 정답 공개</button>
-            <button class="btn primary" data-act="next">⏭ 다음 문제</button>
-            <button class="btn danger" data-act="reset">초기화</button>
+            <button class="btn green" data-act="start">${Q.icon('play')} 문제 시작</button>
+            <button class="btn amber" data-act="reveal">${Q.icon('reveal')} 정답 공개</button>
+            <button class="btn primary" data-act="next">${Q.icon('next')} 다음 문제</button>
+            <button class="btn danger" data-act="reset">${Q.icon('reset')} 초기화</button>
           </div>
           <div class="gc-status" id="gcStatus"></div>
           <details class="ox-custom" style="margin-top:8px">
@@ -302,8 +302,8 @@
             <div class="gc-grid2" style="margin-top:6px">
               <div><span class="gc-label">정답</span>
                 <div class="gc-radio" id="oxAnswerRadio">
-                  <button type="button" data-ans="O" class="ox-o active">⭕ O</button>
-                  <button type="button" data-ans="X" class="ox-x">❌ X</button>
+                  <button type="button" data-ans="O" class="ox-o active">${Q.icon('ox')} O</button>
+                  <button type="button" data-ans="X" class="ox-x">${Q.icon('x')} X</button>
                 </div>
               </div>
               <label><span class="gc-label">난이도(배점)</span>
@@ -315,7 +315,7 @@
               </label>
             </div>
             <label style="display:block;margin-top:6px"><span class="gc-label">해설</span><input class="gc-input" id="oxExplain" placeholder="간단한 정답 설명"></label>
-            <div class="gc-row" style="margin-top:6px"><button class="btn" data-act="custom">📤 직접 출제 시작</button></div>
+            <div class="gc-row" style="margin-top:6px"><button class="btn" data-act="custom">${Q.icon('send')} 직접 출제 시작</button></div>
           </details>`;
       },
       bind(root) {
@@ -416,12 +416,12 @@
             </label>
           </div>
           <div class="gc-row" style="margin-top:8px;flex-wrap:wrap">
-            <button class="btn green" data-act="start">▶ 문제 시작</button>
-            <button class="btn amber" data-act="hint">💡 힌트 공개</button>
-            <button class="btn primary" data-act="pause">⏸ 일시정지</button>
-            <button class="btn amber" data-act="reveal">📢 정답 공개</button>
-            <button class="btn primary" data-act="next">⏭ 다음 문제</button>
-            <button class="btn danger" data-act="reset">🔄 초기화</button>
+            <button class="btn green" data-act="start">${Q.icon('play')} 문제 시작</button>
+            <button class="btn amber" data-act="hint">${Q.icon('hint')} 힌트 공개</button>
+            <button class="btn primary" data-act="pause">${Q.icon('pause')} 일시정지</button>
+            <button class="btn amber" data-act="reveal">${Q.icon('reveal')} 정답 공개</button>
+            <button class="btn primary" data-act="next">${Q.icon('next')} 다음 문제</button>
+            <button class="btn danger" data-act="reset">${Q.icon('reset')} 초기화</button>
           </div>
           <div class="gc-status" id="gcStatus"></div>
           <div class="gc-feed" id="csFeed"></div>
@@ -432,7 +432,7 @@
               <label><span class="gc-label">정답 <em>쉼표로 여러 정답 허용</em></span><input class="gc-input" id="csAnswers" placeholder="예: 대한민국"></label>
             </div>
             <label style="display:block;margin-top:6px"><span class="gc-label">힌트</span><input class="gc-input" id="csHint" placeholder="예: 우리나라의 정식 명칭"></label>
-            <div class="gc-row" style="margin-top:6px"><button class="btn" data-act="ask">📤 직접 출제 시작</button></div>
+            <div class="gc-row" style="margin-top:6px"><button class="btn" data-act="ask">${Q.icon('send')} 직접 출제 시작</button></div>
           </details>`;
       },
       bind(root) {
@@ -494,7 +494,7 @@
         if (bNext) bNext.disabled = g.status === 'finished';
         if (bPause) {
           bPause.disabled = !(g.status === 'open' || g.status === 'paused');
-          bPause.textContent = g.status === 'paused' ? '▶ 재개' : '⏸ 일시정지';
+          bPause.innerHTML = g.status === 'paused' ? Q.icon('play') + ' 재개' : Q.icon('pause') + ' 일시정지';
         }
         const s = root.querySelector('#gcStatus');
         if (s) {
@@ -537,8 +537,8 @@
       build() {
         return `
           <div class="gc-row">
-            <button class="btn primary" data-act="popHost">✋ 호스트가 풍선 터뜨리기</button>
-            <button class="btn danger" data-act="end">🏁 게임 종료</button>
+            <button class="btn primary" data-act="popHost">${Q.icon('balloon')} 호스트가 풍선 터뜨리기</button>
+            <button class="btn danger" data-act="end">${Q.icon('racing')} 게임 종료</button>
           </div>
           <div class="gc-status" id="gcStatus"></div>
           <div class="gc-hint">관객은 <b>/play</b> 화면을 두드려 풍선을 터뜨립니다. 목표 풍선 수는 참가자 수 × 2 (10~200개). 무대의 풍선을 직접 클릭해도 터집니다!</div>`;
@@ -559,7 +559,7 @@
     ten: {
       build() {
         return `
-          <div class="gc-row"><button class="btn primary" data-act="finish">📢 결과 발표</button></div>
+          <div class="gc-row"><button class="btn primary" data-act="finish">${Q.icon('reveal')} 결과 발표</button></div>
           <div class="gc-status" id="gcStatus"></div>
           <div class="gc-hint">관객은 /play에서 <b>눈을 감고 [시작]</b> → 마음속으로 10초를 세다가 <b>[멈춤]</b>을 누릅니다. 화면에 시간이 표시되지 않아요! 오차가 적을수록 높은 점수. 모두 멈추면 자동 종료됩니다.</div>`;
       },
@@ -578,7 +578,7 @@
     color: {
       build() {
         return `
-          <div class="gc-row"><button class="btn danger" data-act="end">🏁 지금 종료</button></div>
+          <div class="gc-row"><button class="btn danger" data-act="end">${Q.icon('racing')} 지금 종료</button></div>
           <div class="gc-status" id="gcStatus"></div>
           <div class="gc-hint">라운드마다 무대에 <b>색깔 이름</b>이 다른 색 글씨로 표시됩니다. 관객은 <b>글자의 뜻(=색깔)</b>에 맞는 버튼을 빨리 누릅니다. 개인전은 틀리면 탈락, 단체전은 정답자마다 팀 점수! 라운드 간격은 자동 진행됩니다.</div>`;
       },
@@ -631,7 +631,7 @@
     snow: {
       build() {
         return `
-          <div class="gc-row"><button class="btn danger" data-act="end">🏁 눈싸움 종료</button></div>
+          <div class="gc-row"><button class="btn danger" data-act="end">${Q.icon('racing')} 눈싸움 종료</button></div>
           <div class="gc-status" id="gcStatus"></div>
           <div class="gc-hint">관객은 <b>/play</b>의 [❄️ 눈뭉치 던지기]로 상대 눈사람을 공격합니다. 눈사람 HP가 0이 되면 OUT! 마지막 1명(팀)이 남거나 제한 시간이 끝나면 종료됩니다.</div>`;
       },
@@ -651,7 +651,7 @@
     bowling: {
       build() {
         return `
-          <div class="gc-row"><button class="btn danger" data-act="end">🏁 게임 종료</button></div>
+          <div class="gc-row"><button class="btn danger" data-act="end">${Q.icon('racing')} 게임 종료</button></div>
           <div class="gc-status" id="gcStatus"></div>
           <div class="gc-hint">[▶ 시작]을 누르면 참가자 전원이 한 프레임(2번의 투구)을 차례로 굴립니다. 스트라이크·스페어로 10핀을 노려보세요!</div>`;
       },
@@ -674,7 +674,7 @@
     if (controlsGameId !== g.id) {
       controlsGameId = g.id;
       const meta = Q.gameById(g.id);
-      els.gamePanelTitle.textContent = `${meta.emoji} ${meta.name} — 게임별 컨트롤`;
+      els.gamePanelTitle.innerHTML = `<span class="h3-title">${Q.gameIcon(g.id)}${esc(meta.name)} — 게임별 컨트롤</span>`;
       const panel = GAME_PANELS[g.id] || GAME_PANELS.rowing;
       root.innerHTML = panel.build();
       panel.bind(root);
@@ -693,7 +693,7 @@
     if (!state) return;
     const st = state.settings, g = state.game;
 
-    els.joinBadge.textContent = `👥 참가자 ${state.participants.length}`;
+    els.joinBadge.innerHTML = Q.icon('users') + `<span>참가자 ${state.participants.length}</span>`;
     els.participantCountBadge.textContent = `${state.participants.length}명`;
     $('qrJoinCount').textContent = `현재 참가자 ${state.participants.length}명`;
 
@@ -716,12 +716,12 @@
     else if (state.phase === 'playing') badge.textContent = '▶ 진행 중';
     else if (state.phase === 'paused') badge.textContent = '⏸ 일시정지';
     else badge.textContent = '🏁 게임 종료';
-    els.phaseDetail.textContent = `${meta.emoji} ${meta.name} · ${st.teamMode ? '단체전 ' + st.teamCount + '팀' : '개인전'} · 난이도 ${Q.DIFFICULTIES.find((d) => d.id === st.difficulty).label}`;
+    els.phaseDetail.innerHTML = Q.gameIcon(st.game) + ` ${esc(meta.name)} · ${st.teamMode ? '단체전 ' + st.teamCount + '팀' : '개인전'} · 난이도 ${Q.DIFFICULTIES.find((d) => d.id === st.difficulty).label}`;
 
     els.startBtn.disabled = state.phase === 'playing' || state.phase === 'paused';
-    els.startBtn.textContent = state.phase === 'finished' ? '▶ 다시 시작' : '▶ 시작';
+    els.startBtn.innerHTML = Q.icon('play') + '<span>' + (state.phase === 'finished' ? '다시 시작' : '시작') + '</span>';
     els.pauseBtn.disabled = state.phase === 'lobby' || state.phase === 'finished';
-    els.pauseBtn.textContent = state.phase === 'paused' ? '▶ 재개' : '⏸ 일시정지';
+    els.pauseBtn.innerHTML = Q.icon(state.phase === 'paused' ? 'play' : 'pause') + '<span>' + (state.phase === 'paused' ? '재개' : '일시정지') + '</span>';
 
     els.pauseOverlay.classList.toggle('hidden', state.phase !== 'paused');
 
@@ -737,7 +737,7 @@
     const top = state.participants.slice(0, 10);
     let html = '';
     if (top.length === 0) {
-      html += '<div class="empty">아직 참가자가 없습니다.<br>📱 QR 코드를 스캔해 참여하게 하세요!</div>';
+      html += '<div class="empty">아직 참가자가 없습니다.<br>QR 코드를 스캔해 참여하게 하세요!</div>';
     } else {
       html += '<div class="score-list">' + top.map((p, i) =>
         `<div class="score-row ${i === 0 ? 'top' : ''}"><span class="rank">${i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1}</span><span class="dot" style="background:${esc(p.color)}"></span><span class="nm">${esc(p.nickname)}${p.team ? ` <em>${p.team}팀</em>` : ''}</span><span class="pts">${p.score}</span></div>`
@@ -793,11 +793,11 @@
   function bindSocket() {
     socket.on('connect', () => {
       els.connBadge.className = 'badge ok';
-      els.connBadge.textContent = '● 호스트 연결됨';
+      els.connBadge.textContent = '호스트 연결됨';
     });
     socket.on('disconnect', () => {
       els.connBadge.className = 'badge bad';
-      els.connBadge.textContent = '○ 연결 끊김 — 재연결 중…';
+      els.connBadge.textContent = '연결 끊김 — 재연결 중…';
     });
     socket.on('state', (s) => {
       state = s;
@@ -853,7 +853,19 @@
       'startBtn', 'pauseBtn', 'resetBtn', 'scoreResetBtn', 'participantsClearBtn', 'phaseBadge', 'phaseDetail', 'scoreboard',
       'participantList', 'stageWrap', 'stage', 'danmakuLayer', 'pauseOverlay', 'qrModal', 'qrCanvas', 'qrUrlText', 'qrCopyBtn',
       'qrDownloadBtn', 'qrJoinCount', 'rankModal', 'rankTitle', 'rankBody', 'toastWrap', 'namesField'].forEach((id) => { els[id] = $(id); });
-    document.documentElement.style.setProperty('--su', '1px');
+    // DOM 무대(OX·초성·10초 등)도 캔버스 무대처럼 #stage 너비에 맞춰 --su 스케일을 따른다.
+    const updateStageScale = () => {
+      const w = els.stage && els.stage.clientWidth ? els.stage.clientWidth : 0;
+      if (w > 0) {
+        const su = Math.max(0.34, Math.min(1.4, w / 1600));
+        document.documentElement.style.setProperty('--su', su + 'px');
+      }
+    };
+    updateStageScale();
+    if (typeof ResizeObserver !== 'undefined') {
+      try { new ResizeObserver(updateStageScale).observe(els.stage); } catch (e) { /* ignore */ }
+    }
+    window.addEventListener('resize', updateStageScale);
     buildGameGrid();
     bindControls();
     bindSocket();
