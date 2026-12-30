@@ -142,8 +142,11 @@ input, select, textarea { font-family: inherit; }
 .gc-row.two > * { flex: 1 1 0; }
 .gc-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
 .gc-grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.gc-grid4 { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+@media (max-width: 1180px) { .gc-grid4 { grid-template-columns: 1fr 1fr; } }
 .gc-label { font-size: 11.5px; color: var(--muted); font-weight: 700; display: block; margin-bottom: 3px; }
 .gc-status { font-size: 12.5px; color: #a5b4fc; background: #101a33; border: 1px solid #23305a; border-radius: 9px; padding: 7px 9px; margin-top: 6px; line-height: 1.45; word-break: break-word; }
+.gc-status { white-space: pre-line; }
 .gc-hint { font-size: 11.5px; color: var(--muted); line-height: 1.5; margin-top: 7px; }
 .gc-radio { display: flex; gap: 6px; }
 .gc-radio button { flex: 1 1 0; padding: 8px 0; border-radius: 9px; border: 1px solid var(--line); background: #0b1322; color: var(--muted); font-weight: 800; font-size: 15px; }
@@ -438,35 +441,56 @@ input, select, textarea { font-family: inherit; }
 /* ═══════════ Stage: 초성 퀴즈 ═══════════ */
 .cs-stage {
   position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
-  padding: 2.2em 3em; overflow: hidden;
+  padding: 1.5em 1.8em 1.4em; overflow: hidden;
   background: radial-gradient(circle at 50% 8%, #4c1d95 0%, #0b1120 74%);
 }
-.cs-head { width: 100%; display: flex; justify-content: space-between; align-items: center; }
-.cs-round { font-size: 1.5em; font-weight: 900; color: #ddd6fe; background: rgba(15, 23, 42, .7); padding: .3em .9em; border-radius: 999px; border: 1px solid #7c3aed; }
-.cs-title { font-size: 1.6em; font-weight: 900; color: #c4b5fd; }
-.cs-tiles { display: flex; gap: 1em; margin-top: .9em; flex-wrap: wrap; justify-content: center; }
+.cs-main { position: relative; z-index: 1; flex: 1 1 auto; min-height: 0; width: 100%; display: flex; gap: 1.2em; }
+.cs-left { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: center; }
+.cs-head { width: 100%; display: flex; align-items: center; gap: .6em; }
+.cs-round { font-size: 1.35em; font-weight: 900; color: #ddd6fe; background: rgba(15, 23, 42, .78); padding: .28em .8em; border-radius: 999px; border: 1px solid #7c3aed; white-space: nowrap; }
+.cs-chips { display: flex; align-items: center; gap: .4em; }
+.cs-chip { font-size: 1.05em; font-weight: 900; padding: .3em .72em; border-radius: 999px; white-space: nowrap; border: 1px solid transparent; }
+.cs-chip.genre { color: #fde68a; background: rgba(180, 83, 9, .32); border-color: #b45309; }
+.cs-chip.diff { color: #c4b5fd; background: rgba(124, 58, 237, .3); border-color: #7c3aed; }
+.cs-chip.diff.d-ha { color: #86efac; background: rgba(22, 163, 74, .28); border-color: #16a34a; }
+.cs-chip.diff.d-jung { color: #fde68a; background: rgba(202, 138, 4, .28); border-color: #ca8a04; }
+.cs-chip.diff.d-sang { color: #fca5a5; background: rgba(220, 38, 38, .28); border-color: #dc2626; }
+.cs-chip.diff.d-custom { color: #bae6fd; background: rgba(2, 132, 199, .28); border-color: #0284c7; }
+.cs-timer { flex: 1 1 auto; min-width: 4em; height: .95em; background: rgba(15, 23, 42, .9); border-radius: 999px; overflow: hidden; border: 1px solid #4c1d95; }
+.cs-timer-bar { height: 100%; width: 100%; background: linear-gradient(90deg, #a855f7, #f472b6); border-radius: 999px; transition: width .1s linear; }
+.cs-timer-bar.low { background: linear-gradient(90deg, #ef4444, #f97316); }
+.cs-tnum { font-size: 1.9em; font-weight: 900; color: #fde047; min-width: 1.5em; text-align: center; line-height: 1; font-variant-numeric: tabular-nums; }
+.cs-tnum.low { color: #f87171; }
+.cs-tiles { display: flex; gap: .45em; margin-top: .5em; flex-wrap: wrap; justify-content: center; }
 .cs-tile {
-  font-size: 5.4em; font-weight: 900; width: 1.5em; height: 1.5em; display: flex; align-items: center; justify-content: center;
+  font-size: 4.4em; font-weight: 900; min-width: 1.32em; height: 1.32em; padding: 0 .1em; display: flex; align-items: center; justify-content: center;
   background: linear-gradient(160deg, #fde68a, #f59e0b); color: #1c1917; border-radius: .22em;
   box-shadow: 0 .12em 0 #92400e, 0 .4em 1em rgba(0, 0, 0, .45);
   animation: csTile .5s cubic-bezier(.2, 1.6, .4, 1) both;
 }
 @keyframes csTile { from { transform: translateY(-1em) rotate(-6deg) scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
-.cs-hint { font-size: 1.9em; font-weight: 800; color: #e9d5ff; margin-top: .45em; text-align: center; min-height: 1.3em; }
-.cs-timer { width: 70%; height: .8em; background: rgba(15, 23, 42, .8); border-radius: 999px; overflow: hidden; margin-top: .9em; border: 1px solid #4c1d95; }
-.cs-timer-bar { height: 100%; width: 100%; background: linear-gradient(90deg, #a855f7, #f472b6); border-radius: 999px; transition: width .1s linear; }
-.cs-timer-bar.low { background: linear-gradient(90deg, #ef4444, #f97316); }
-.cs-feed { margin-top: 1em; display: flex; flex-direction: column; gap: .45em; width: 88%; align-items: center; }
+.cs-hint { font-size: 1.45em; font-weight: 800; color: #e9d5ff; margin-top: .35em; text-align: center; min-height: 1.25em; max-width: 96%; word-break: keep-all; }
+.cs-hint.hidden { display: none; }
+.cs-banner { font-size: 1.3em; font-weight: 900; padding: .28em 1.1em; border-radius: 999px; margin-top: .25em; white-space: nowrap; }
+.cs-banner.closed { color: #fecaca; background: rgba(220, 38, 38, .32); border: 1px solid #ef4444; }
+.cs-banner.paused { color: #fde68a; background: rgba(202, 138, 4, .3); border: 1px solid #eab308; }
+.cs-banner.hidden { display: none; }
+.cs-feed { margin-top: .45em; display: flex; flex-direction: column; gap: .32em; width: 94%; align-items: center; }
 .cs-feed-item {
-  font-size: 1.65em; font-weight: 900; padding: .35em 1.1em; border-radius: 999px;
+  font-size: 1.25em; font-weight: 900; padding: .25em 1em; border-radius: 999px;
   background: rgba(22, 163, 74, .25); border: 1px solid #22c55e; color: #bbf7d0;
   animation: csPop .45s cubic-bezier(.2, 1.6, .4, 1) both;
 }
 .cs-feed-item .ans { color: #fde047; }
 @keyframes csPop { from { transform: scale(.5); opacity: 0; } to { transform: none; opacity: 1; } }
-.cs-reveal { margin-top: .6em; text-align: center; animation: csPop .5s both; }
-.cs-reveal .label { font-size: 1.8em; font-weight: 800; color: #c4b5fd; }
-.cs-reveal .answer { font-size: 4em; font-weight: 900; color: #fde047; text-shadow: 0 .08em 0 #7c2d12; line-height: 1.1; }
+.cs-reveal { margin-top: .25em; text-align: center; animation: csPop .5s both; }
+.cs-reveal .label { font-size: 1.25em; font-weight: 800; color: #c4b5fd; }
+.cs-reveal .answer { font-size: 3.3em; font-weight: 900; color: #fde047; text-shadow: 0 .08em 0 #7c2d12; line-height: 1.1; }
+.cs-reveal .cs-alias { font-size: 1.02em; font-weight: 800; color: #e2e8f0; margin-top: .15em; }
+.cs-reveal .cs-winners { font-size: 1.12em; font-weight: 900; color: #bbf7d0; margin-top: .3em; }
+.cs-reveal .cs-w-time { color: #fde68a; font-weight: 800; }
+.cs-reveal .cs-no-win { font-size: 1.12em; color: #94a3b8; font-weight: 800; margin-top: .3em; }
+.cs-rank .rr-name small { font-size: .82em; }
 
 /* ═══════════ Stage: 눈감고 10초 ═══════════ */
 .ten-stage {

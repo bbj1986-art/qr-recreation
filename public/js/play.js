@@ -17,7 +17,8 @@
   let serverOffset = 0;
 
   const local = {
-    oxChoice: null, csState: '', csMsg: '', colorChoice: null, tenPhase: '',
+    oxChoice: null, csState: '', csMsg: '', csRoundRank: null, csRoundElapsed: null, csRoundPoints: 0,
+    colorChoice: null, tenPhase: '',
     balloonPops: 0, dogCalls: 0, snowThrows: 0, lastRoll: null, dogWinner: null
   };
 
@@ -86,7 +87,7 @@
     const pv = (x) => (x == null ? '' : String(x.rank != null ? x.rank : (x.nickname || x.name || x.id || 'y')));
     base += `|r:${pv(g.myResult)}|tr:${pv(g.meResult)}`;
     if (id === 'ox') base += `|${local.oxChoice || ''}|${g.meAnswer || ''}|${g.meCorrect}|${g.meAwarded || 0}`;
-    if (id === 'chosung') base += `|${local.csState}|${g.meCorrect ? 1 : 0}`;
+    if (id === 'chosung') base += `|${(g.meCorrect || local.csState === 'correct') ? 1 : 0}|${g.hintRevealed ? 1 : 0}|${g.meCorrectCount || 0}|${g.meRank != null ? g.meRank : ''}|${g.meScore != null ? g.meScore : ''}|${g.meLastRank || ''}|${g.meLastPoints || 0}`;
     if (id === 'ten') base += `|${local.tenPhase}|${g.meStarted ? 1 : 0}|${g.meStopped ? 1 : 0}`;
     if (id === 'color') base += `|${local.colorChoice || ''}|${g.meChoice || ''}|${g.meAlive ? 1 : 0}`;
     if (id === 'snow') base += `|${g.myAlive === false ? 0 : 1}`;
@@ -466,56 +467,218 @@
   }
 
   /* ─────────── 🔤 CHOSUNG ─────────── */
+  let csTick = null; // { remainingMs, at, round } — 서버 tick 으로 동기화되는 남은 시간
+  function csDiffClass(d) { return d === '하' ? 'ha' : d === '중' ? 'jung' : d === '상' ? 'sang' : 'custom'; }
+  function csFmtSec(ms) { return (Math.max(0, ms || 0) / 1000).toFixed(2) + '초'; }
+  function csRemainingMs(g) {
+    if (!g) return 0;
+    if (g.status === 'paused') return Math.max(0, g.remainingMs || 0);
+    if (g.status !== 'open') return 0;
+    if (csTick && csTick.round === g.round && Date.now() - csTick.at < 1200) {
+      return Math.max(0, csTick.remainingMs - (Date.now() - csTick.at));
+    }
+    if (g.endsAt) return Math.max(0, g.endsAt - serverNowMs());
+    return 0;
+  }
+  function csBadgesHtml(g) {
+    return `<div class="ox-badges">
+      <span class="ox-tag cat">${esc(g.genreName || '초성 퀴즈')}</span>
+      <span class="ox-tag diff d-${csDiffClass(g.difficultyName)}">난이도 ${esc(g.difficultyName || '-')}</span>
+      ${g.isCustom ? '<span class="ox-tag pts">직접 출제</span>' : ''}
+    </div>`;
+  }
+  function csRulesHtml() {
+    return `<div class="cs-rules">
+      <div>⏱ 문제당 <b>10초</b> — 시간이 지나면 답안 입력·제출이 <b>자동으로 닫힙니다</b></div>
+      <div>🏆 정답을 가장 빨리 쓴 순서로 <b>1등 100점 · 순위별 -1점 (최소 10점)</b></div>
+      <div>📈 점수는 전체 문제를 풀 때까지 <b>누적 합산</b> · 탈락 없음</div>
+      <div>🙋 중간에 입장해도 바로 참여 가능!</div>
+    </div>`;
+  }
+  function csTopHtml(top) {
+    if (!top || !top.length) return '<div class="muted">아직 점수가 없습니다</div>';
+    return top.map((x) => `<div class="top-row ${me && x.nickname === me.nickname ? 'me' : ''}"><span>${x.rank === 1 ? '🥇' : x.rank === 2 ? '🥈' : x.rank === 3 ? '🥉' : x.rank}</span><span class="tr-name">${esc(x.nickname)} <small style="color:#94a3b8">정답 ${x.correctCount || 0}</small></span><span class="tr-val">${x.score}점</span></div>`).join('');
+  }
+  function csLastLine(g) {
+    if (!g || !g.meLastRank) return '';
+    return `직전 문제: <b>${csFmtSec(g.meLastElapsedMs)}</b> · ${g.meLastRank}등 <b>+${g.meLastPoints || 0}점</b>`;
+  }
+  function csMeCumLine(g) {
+    if (!me) return '';
+    const sc = me.score != null ? me.score : 0;
+    const rk = g && g.meRank != null ? g.meRank : me.rank;
+    return `내 누적 <b>${sc}점</b> · <b>${rk}위</b> / ${state.joinedCount}명 · 정답 <b>${(g && g.meCorrectCount) || 0}개</b>`;
+  }
+
+  function lockChosung(msg) {
+    if (curId !== 'chosung' || refs.csLocked) return;
+    refs.csLocked = true;
+    if (refs.csInput) { refs.csInput.disabled = true; try { refs.csInput.blur(); } catch (e) { /* ignore */ } }
+    if (refs.csBtn) refs.csBtn.disabled = true;
+    if (refs.timer) refs.timer.style.width = '0%';
+    if (refs.csTimeNum) { refs.csTimeNum.textContent = '0'; refs.csTimeNum.classList.add('low'); }
+    if (refs.csMsg) {
+      refs.csMsg.textContent = msg || '⏰ 시간 종료 · 제출 마감';
+      refs.csMsg.classList.add('cs-locked-msg');
+      refs.csMsg.classList.remove('cs-err');
+    }
+    if (refs.csLockBanner) refs.csLockBanner.classList.remove('hidden');
+    if (refs.csForm) refs.csForm.classList.add('locked');
+  }
+
+  function updateChosungTimer() {
+    if (curId !== 'chosung' || !state || !state.game || !refs.timer) return;
+    const g = state.game;
+    if (g.status !== 'open' && g.status !== 'paused') return;
+    const left = csRemainingMs(g);
+    const total = g.timeLimitMs || 10000;
+    const frac = U.clamp(left / total, 0, 1);
+    refs.timer.style.width = (frac * 100) + '%';
+    refs.timer.classList.toggle('low', frac < 0.3);
+    if (refs.csTimeNum) {
+      refs.csTimeNum.textContent = String(Math.ceil(left / 1000));
+      refs.csTimeNum.classList.toggle('low', frac < 0.3);
+    }
+    if (g.status === 'open' && left <= 0) lockChosung('⏰ 시간 종료 · 제출 마감');
+  }
+
   function buildChosung(g) {
-    const revealed = g.status === 'revealed';
-    const correct = g.meCorrect || local.csState === 'correct';
-    const tiles = Array.from(String(g.chosung || '').replace(/\s+/g, '')).map((c) => `<div class="cs-tile">${esc(c)}</div>`).join('');
-    if (revealed) {
+    const status = g.status;
+    const correct = !!(g.meCorrect || local.csState === 'correct');
+    const localCorrect = local.csState === 'correct' && local.csRoundRank != null;
+    const roundRank = localCorrect ? local.csRoundRank : (g.meRoundRank != null ? g.meRoundRank : null);
+    const roundElapsed = localCorrect ? local.csRoundElapsed : (g.meRoundElapsedMs != null ? g.meRoundElapsedMs : null);
+    const roundPoints = localCorrect ? (local.csRoundPoints || 0) : (g.meRoundPoints || 0);
+
+    if (status === 'finished') {
+      const res = (g.results || []).slice(0, 5);
+      const myRank = g.meRank != null ? g.meRank : (me ? me.rank : null);
       $('playMain').innerHTML = `<div class="screen">
-        <div class="result-card ${correct ? 'good' : 'neutral'}">
-          <div class="rc-emoji">${correct ? '🎉' : '📢'}</div>
-          <div class="rc-title">${correct ? `정답! ${g.meRank || ''}등` : '아쉽게도 시간 초과!'}</div>
-          <div class="rc-sub">정답: <b>${esc((g.answers || []).join(' / '))}</b></div>
+        <div class="result-card ${myRank === 1 ? 'good' : 'neutral'}">
+          <div class="rc-emoji">${myRank === 1 ? '🏆' : '🏁'}</div>
+          <div class="rc-title">초성 퀴즈 종료!</div>
+          <div class="rc-sub">${me ? `내 순위 <b>${myRank}위</b> / ${state.joinedCount}명 · 누적 <b>${me.score}점</b> · 정답 <b>${g.meCorrectCount || 0}개</b>` : '수고하셨습니다!'}</div>
+          ${csLastLine(g) ? `<div class="rc-sub">${csLastLine(g)}</div>` : ''}
         </div>
-        <div class="card" style="text-align:left"><div class="section-label">🏆 정답자</div><div class="top-list">${resultsHtml(g.winners || [], { value: (w) => `${w.rank}등 · ${w.answer}` })}</div></div>
+        <div class="card" style="text-align:left"><div class="section-label">🏆 최종 순위 TOP 5</div><div class="top-list">${csTopHtml(res.map((r) => ({ rank: r.rank, nickname: r.nickname, score: r.score, correctCount: r.correctCount })))}</div></div>
+        <div class="muted">호스트가 새 게임을 시작하면 다시 참여할 수 있어요</div>
       </div>`;
       return;
     }
-    if (correct) {
+
+    if (status === 'revealed') {
+      const ans = g.answer || (g.answers && g.answers[0]) || '';
+      const aliases = (g.aliases && g.aliases.length) ? `<div class="cs-alias-line">인정 답안: ${esc(g.aliases.join(', '))}</div>` : '';
+      const winners = g.winners || [];
       $('playMain').innerHTML = `<div class="screen">
+        ${csBadgesHtml(g)}
+        <div class="ox-result-card ${correct ? 'good' : 'neutral'}">
+          <div class="ox-ans-symbol">${correct ? '🎉' : '📢'}</div>
+          <div class="ox-ans-title">정답은 <b>${esc(ans)}</b>!</div>
+          ${aliases}
+          <div class="ox-ans-sub">${correct
+            ? `🎉 정답! ${roundRank || ''}등 · ${csFmtSec(roundElapsed)} · +${roundPoints}점`
+            : '😅 아쉬워요! 다음 문제에서 만회해요'}</div>
+          ${(g.hint && g.hintRevealed) ? `<div class="ox-ans-sub" style="font-weight:700;color:#fde68a">💡 힌트: ${esc(g.hint)}</div>` : ''}
+        </div>
+        <div class="ox-score-line">${csMeCumLine(g)}</div>
+        ${csLastLine(g) ? `<div class="ox-score-line" style="font-weight:700;color:#cbd5e1">${csLastLine(g)}</div>` : ''}
+        <div class="card" style="text-align:left"><div class="section-label">⚡ 이번 문제 정답자 (${g.totalWinners || winners.length}명)</div><div class="top-list">${winners.length ? winners.slice(0, 8).map((w) => `<div class="top-row ${me && w.nickname === me.nickname ? 'me' : ''}"><span>${w.rank === 1 ? '🥇' : w.rank === 2 ? '🥈' : w.rank === 3 ? '🥉' : w.rank}</span><span class="tr-name">${esc(w.nickname)}</span><span class="tr-val">${csFmtSec(w.elapsedMs)} · +${w.points}점</span></div>`).join('') : '<div class="muted">정답자가 없습니다</div>'}</div></div>
+        ${g.top && g.top.length ? `<div class="card" style="text-align:left"><div class="section-label">🏆 실시간 누적 순위 TOP 5</div><div class="top-list">${csTopHtml(g.top)}</div></div>` : ''}
+        <div class="muted">호스트가 [⏭ 다음 문제]를 누르면 자동으로 넘어갑니다…</div>
+      </div>`;
+      return;
+    }
+
+    if (status === 'ready') {
+      $('playMain').innerHTML = `<div class="screen">
+        <div class="big-emoji">🔤</div>
+        <div class="title">초성 퀴즈</div>
+        <div class="subtitle">5장르(음식·도시·영화·나라·연예인) × 3난이도(하·중·상)<br>총 300문항 중 호스트가 고른 문제가 출제됩니다!</div>
+        <div class="card" style="text-align:left">
+          <div class="section-label">📌 규칙</div>
+          ${csRulesHtml()}
+        </div>
+        ${me ? `<div class="ox-score-line">${csMeCumLine(g)}</div>` : ''}
+        ${csLastLine(g) ? `<div class="ox-score-line" style="font-weight:700;color:#cbd5e1">${csLastLine(g)}</div>` : ''}
+      </div>`;
+      return;
+    }
+
+    // 응답을 이미 맞힌 상태 (정답 공개 전)
+    if (correct && status !== 'revealed') {
+      const winners = (g.winners || []).slice(0, 5);
+      $('playMain').innerHTML = `<div class="screen">
+        ${csBadgesHtml(g)}
         <div class="result-card good">
           <div class="rc-emoji">🎉</div>
-          <div class="rc-title">정답! ${local.csRank || g.meRank || ''}등</div>
-          <div class="rc-sub">빠른 손가락이 최고! 결과를 기다려 주세요</div>
+          <div class="rc-title">정답! ${roundRank || ''}등</div>
+          <div class="rc-sub">${csFmtSec(roundElapsed)} · <b>+${roundPoints}점</b> 획득!</div>
+          <div class="rc-sub">${csMeCumLine(g)}</div>
         </div>
-        <div class="card" style="text-align:left"><div class="section-label">🏆 현재 정답자</div><div class="top-list">${resultsHtml(g.winners || [], { value: (w) => `${w.rank}등` })}</div></div>
+        <div class="card" style="text-align:left"><div class="section-label">🏆 현재 정답자 (${g.totalWinners || g.totalCorrect || 0}명)</div><div class="top-list">${winners.length ? winners.map((w) => `<div class="top-row"><span>${w.rank === 1 ? '🥇' : w.rank === 2 ? '🥈' : w.rank === 3 ? '🥉' : w.rank}</span><span class="tr-name">${esc(w.nickname)}</span><span class="tr-val">${csFmtSec(w.elapsedMs)} · +${w.points}점</span></div>`).join('') : '<div class="muted">아직 없음</div>'}</div></div>
+        <div class="muted">${status === 'closed' ? '⏰ 제출 마감 — 호스트가 정답을 공개하면 결과가 표시됩니다' : (status === 'paused' ? '⏸ 일시정지 중 — 호스트가 재개하면 이어서 진행됩니다' : '정답 공개를 기다려 주세요…')}</div>
       </div>`;
       return;
     }
+
+    // status === 'open' | 'paused' | 'closed' (입력 화면)
+    const locked = status !== 'open';
+    const left = csRemainingMs(g);
+    const tiles = Array.from(String(g.chosung || '').replace(/\s+/g, '')).map((c) => `<div class="cs-tile">${esc(c)}</div>`).join('');
+    const hintHtml = g.hint
+      ? `<div class="cs-hint-box" id="csHint">💡 힌트: ${esc(g.hint)}</div>`
+      : (g.hintAvailable ? `<div class="cs-hint-box pending" id="csHint">💡 힌트는 호스트가 [힌트 공개]를 누르면 표시됩니다</div>` : '');
+    const banner = status === 'paused'
+      ? `<div class="cs-pause-banner">⏸ 일시정지 중 — 호스트가 [▶ 재개]를 누르면 이어서 진행됩니다</div>`
+      : (status === 'closed' ? `<div class="cs-closed-banner">⏰ 시간 종료 · 제출 마감 — 정답 공개를 기다리는 중…</div>` : '');
+    const msgDefault = status === 'open' ? '정답을 입력하고 제출하세요! (1등 100점 · 순위별 -1점 · 최소 10점)'
+      : (status === 'paused' ? '⏸ 일시정지 중입니다. 재개 후 제출하세요.' : '⏰ 시간 종료 · 제출 마감');
     $('playMain').innerHTML = `<div class="screen">
-      <div class="title">🔤 초성 퀴즈</div>
+      ${csBadgesHtml(g)}
+      <div class="ox-meta-line">
+        <span class="ox-qno">${g.isCustom ? '직접 출제' : `문제 ${g.questionNo || g.round} / ${g.totalQuestions || 0}`}${g.questionsPlayed ? ` · 전체 ${g.questionsPlayed}문제째` : ''}</span>
+        <span class="${status === 'open' ? 'muted' : 'cs-closed-tag'}">${status === 'open' ? '10초 자동 마감' : (status === 'paused' ? '⏸ 일시정지' : '⏰ 제출 마감')}</span>
+      </div>
       <div class="cs-tiles" id="csTiles">${tiles || '<span class="muted">곧 문제가 출제됩니다…</span>'}</div>
-      <div class="cs-hint">${g.hint ? `힌트: ${esc(g.hint)}` : ''}</div>
-      <div class="timer-line"><div class="timer-fill" id="csTimer"></div></div>
-      <form class="cs-form" id="csForm" autocomplete="off">
-        <input id="csInput" type="text" maxlength="30" placeholder="정답을 입력하세요" enterkeyhint="send" ${g.status === 'open' ? '' : 'disabled'}>
-        <button type="submit" ${g.status === 'open' ? '' : 'disabled'}>제출</button>
+      ${hintHtml}
+      ${banner}
+      <div class="ox-timer-wrap">
+        <div class="ox-timer-num ${locked ? 'low' : ''}" id="csTimeNum">${Math.ceil(left / 1000)}</div>
+        <div class="timer-line"><div class="timer-fill" id="csTimer"></div></div>
+      </div>
+      <form class="cs-form ${locked ? 'locked' : ''}" id="csForm" autocomplete="off">
+        <input id="csInput" type="text" maxlength="30" placeholder="${status === 'closed' ? '⏰ 제출 마감' : (status === 'paused' ? '⏸ 일시정지 중' : '정답을 입력하세요')}" enterkeyhint="send" ${locked ? 'disabled' : ''}>
+        <button type="submit" id="csBtn" ${locked ? 'disabled' : ''}>제출</button>
       </form>
-      <div class="muted" id="csMsg">${local.csState === 'wrong' ? esc(local.csMsg || '❌ 틀렸어요! 다시 시도!') : (g.status === 'open' ? '빠른 정답자가 점수를 따갑니다!' : '호스트가 문제를 출제하면 입력할 수 있어요')}</div>
+      <div class="muted ${locked ? 'cs-locked-msg' : ''}" id="csMsg">${locked ? msgDefault : '정답을 입력하고 제출하세요! (1등 100점 · 순위별 -1점 · 최소 10점)'}</div>
+      <div class="ox-score-line">${csMeCumLine(g)}</div>
+      ${csLastLine(g) ? `<div class="ox-score-line" style="font-weight:700;color:#cbd5e1">${csLastLine(g)}</div>` : ''}
+      <div class="cs-rule-line">⏱ 10초가 지나면 제출이 자동으로 닫힙니다 · 1등 100점 · 순위별 -1점 (최소 10점) · 누적 합산</div>
     </div>`;
-    refs.timer = $('csTimer');
-    const form = $('csForm');
+    refs.timer = $('csTimer'); refs.csTimeNum = $('csTimeNum');
+    refs.csInput = $('csInput'); refs.csBtn = $('csBtn'); refs.csMsg = $('csMsg');
+    refs.csForm = $('csForm'); refs.csLockBanner = null; refs.csHint = $('csHint');
+    refs.csLocked = locked;
+    const form = refs.csForm;
     if (form) {
       form.addEventListener('submit', (e) => {
         e.preventDefault();
-        const inp = $('csInput');
+        if (!state || !state.game || state.game.status !== 'open') return;
+        if (refs.csLocked) return;
+        if (csRemainingMs(state.game) <= 0) { lockChosung('⏰ 시간 종료 · 제출 마감'); return; }
+        const inp = refs.csInput;
         const text = inp ? inp.value.trim() : '';
         if (!text) return;
-        local.csState = ''; local.csPending = true;
         emitAction('chosung:submit', { text });
         if (inp) inp.value = '';
+        if (refs.csMsg) { refs.csMsg.textContent = '제출 중…'; refs.csMsg.classList.remove('cs-err'); }
+        try { if (inp) inp.focus(); } catch (e) { /* ignore */ }
+        vibrate(6); Q.sfx.tap();
       });
     }
+    if (!locked && left <= 0) lockChosung('⏰ 시간 종료 · 제출 마감');
+    else updateChosungTimer();
   }
 
   /* ─────────── 🎈 BALLOON ─────────── */
@@ -886,6 +1049,7 @@
   function updateScreen() {
     const g = state.game; if (!g) return;
     if (curId === 'waiting' && $('waitTop')) $('waitTop').innerHTML = topScoresHtml(state.topScores);
+    if (curId === 'chosung') updateChosungTimer();
     if (curId === 'lotto') updateLotto(g);
     if (curId === 'balloon') updateBalloon(g);
     if (curId === 'racing') updateRacing(g);
@@ -974,6 +1138,9 @@
         if (refs.live) refs.live.textContent = `응답 ${frame.answered || 0}명 · O ${frame.O || 0} / X ${frame.X || 0}`;
       }
       updateOxTimer();
+    } else if (frame.t === 'chosung' && curId === 'chosung' && state.game && state.game.status === 'open') {
+      if (frame.status === 'open' && frame.remainingMs != null) csTick = { remainingMs: frame.remainingMs, at: Date.now(), round: frame.round };
+      updateChosungTimer();
     } else if (frame.t === 'color' && curId === 'color' && state.game && state.game.status === 'round' && !local.colorChoice) {
       const n = document.getElementById('clNote'); if (n) n.textContent = `응답 ${frame.answered || 0}명 · 색깔 버튼을 누르세요!`;
     }
@@ -986,13 +1153,39 @@
       case 'ox:ask': local.oxChoice = null; oxTick = null; Q.sfx.tick(); break;
       case 'ox:reveal': if (data.correctCount > 0) Q.sfx.correct(); else Q.sfx.wrong(); break;
       case 'ox:finish': Q.sfx.win(); break;
-      case 'chosung:ask': local.csState = ''; local.csMsg = ''; local.csRank = null; Q.sfx.tick(); break;
+      case 'chosung:ask':
+        local.csState = ''; local.csMsg = ''; local.csRank = null;
+        local.csRoundRank = null; local.csRoundElapsed = null; local.csRoundPoints = 0;
+        csTick = null; Q.sfx.tick(); break;
+      case 'chosung:hint':
+        if (refs.csHint) { refs.csHint.textContent = '💡 힌트: ' + (data.hint || ''); refs.csHint.classList.remove('pending'); }
+        Q.sfx.tick(); break;
       case 'chosung:correct':
-        if (me && data.id === me.id) { local.csState = 'correct'; local.csRank = data.rank; Q.sfx.correct(); vibrate([30, 40, 30]); }
+        if (me && data.id === me.id) {
+          local.csState = 'correct'; local.csRank = data.rank;
+          local.csRoundRank = data.rank; local.csRoundElapsed = data.elapsedMs; local.csRoundPoints = data.points;
+          Q.sfx.correct(); vibrate([30, 40, 30]);
+        }
         break;
       case 'chosung:wrong':
-        if (me && data.id === me.id) { local.csState = 'wrong'; local.csMsg = '❌ 틀렸어요! 다시 시도해 보세요!'; Q.sfx.wrong(); vibrate(40); }
+        if (me && data.id === me.id) {
+          local.csState = 'wrong'; local.csMsg = '❌ 틀렸어요! 다시 시도해 보세요!';
+          if (refs.csMsg) { refs.csMsg.textContent = local.csMsg; refs.csMsg.classList.add('cs-err'); refs.csMsg.classList.remove('cs-locked-msg'); }
+          if (refs.csInput && !refs.csLocked) { try { refs.csInput.focus(); } catch (e) { /* ignore */ } }
+          Q.sfx.wrong(); vibrate(40);
+          return; // 입력 포커스를 유지하기 위해 전체 리렌더 생략
+        }
         break;
+      case 'chosung:closed':
+        lockChosung('⏰ 시간 종료 · 제출 마감');
+        return;
+      case 'chosung:paused':
+        if (refs.csMsg) { refs.csMsg.textContent = '⏸ 일시정지 중입니다. 재개 후 제출하세요.'; }
+        return;
+      case 'chosung:close':
+        break;
+      case 'chosung:finish':
+        Q.sfx.win(); break;
       case 'balloon:pop':
         if (refs.pad) { refs.pad.classList.remove('popped'); void refs.pad.offsetWidth; refs.pad.classList.add('popped'); }
         if (me && data.popper === me.id) { refs.myPops = data.myPops; Q.sfx.pop(); }
@@ -1053,10 +1246,10 @@
     if (!state || !state.game) return;
     const g = state.game;
     if (curId === 'ox') updateOxTimer();
-    if (refs.timer && curId !== 'ox') {
+    if (curId === 'chosung') updateChosungTimer();
+    if (refs.timer && curId !== 'ox' && curId !== 'chosung') {
       let frac = -1;
-      if (curId === 'chosung' && g.status === 'open' && g.endsAt) frac = (g.endsAt - Date.now()) / g.timeLimitMs;
-      else if (curId === 'color' && g.status === 'round' && g.deadline) frac = (g.deadline - Date.now()) / g.winMs;
+      if (curId === 'color' && g.status === 'round' && g.deadline) frac = (g.deadline - Date.now()) / g.winMs;
       else if (curId === 'dog' && g.status === 'calling' && g.endsAt) frac = (g.endsAt - Date.now()) / (g.windowMs || 6000);
       if (frac >= 0) {
         const f = U.clamp(frac, 0, 1);
@@ -1072,7 +1265,7 @@
 
   /* ─────────── socket wiring ─────────── */
   // 서버는 공통 state와 개인화 me를 분리해서 보낸다 — 클라이언트에서 합쳐서 사용
-  const PERSONAL_GAME_KEYS = ['myRacerId', 'myRacer', 'myResult', 'meAnswer', 'meCorrect', 'meAwarded', 'meScore', 'meRank', 'myHp', 'myAlive', 'myId', 'myPops', 'meCalls', 'meStarted', 'meStopped', 'meResult', 'meChoice', 'meAlive'];
+  const PERSONAL_GAME_KEYS = ['myRacerId', 'myRacer', 'myResult', 'meAnswer', 'meCorrect', 'meAwarded', 'meScore', 'meRank', 'mePoints', 'meCorrectCount', 'meTotalCorrectMs', 'meLastRank', 'meLastElapsedMs', 'meLastPoints', 'meRoundRank', 'meRoundElapsedMs', 'meRoundPoints', 'myHp', 'myAlive', 'myId', 'myPops', 'meCalls', 'meStarted', 'meStopped', 'meResult', 'meChoice', 'meAlive'];
   function pickPersonal(g) {
     const o = {};
     if (!g) return o;
@@ -1096,6 +1289,7 @@
     let personal = {};
     if (state && state.game && prevGameId && s.game && s.game.id === prevGameId) personal = pickPersonal(state.game);
     serverOffset = (s.serverNow || Date.now()) - Date.now();
+    csTick = null; // 새 state 스냅샷이 이전 tick 보다 최신 — 초성 타이머 기준 초기화
     state = s;
     if (s.me !== undefined) { me = s.me; } else { state.me = prevMe; me = prevMe || null; }
     if (state.game) state.game = Object.assign({}, personal, state.game);

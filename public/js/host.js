@@ -13,32 +13,10 @@
   let oxTally = { O: 0, X: 0, answered: 0 };
   let colorAnsweredLive = 0;
   let snowAliveLive = null;
-  let csSampleCursor = Math.floor(Math.random() * 991);
   let csFeed = [];
   let csFeedRound = -1;
 
   const els = {};
-
-  /* ─────────── Sample question banks ─────────── */
-  const CHOSUNG_SAMPLES = [
-    { chosung: 'ㄷㅎㅁㄱ', hint: '우리나라의 정식 명칭', answers: '대한민국' },
-    { chosung: 'ㅍㅇㄴ', hint: '건반이 있는 악기', answers: '피아노' },
-    { chosung: 'ㅇㅇㅅㅋㄹ', hint: '차갑고 달콤한 디저트', answers: '아이스크림' },
-    { chosung: 'ㅋㅁㅍㅇㅌ', hint: '인터넷을 하는 전자기기', answers: '컴퓨터' },
-    { chosung: 'ㅂㅂㅂ', hint: '여러 재료를 비벼 먹는 밥', answers: '비빔밥' },
-    { chosung: 'ㅅㅁㅌㅍ', hint: '손에 들고 다니는 전화기', answers: '스마트폰' },
-    { chosung: 'ㅌㅇ', hint: '낮에 하늘에 뜨는 것', answers: '태양' },
-    { chosung: 'ㅂㄱㄱ', hint: '달콤한 소고기 요리', answers: '불고기' },
-    { chosung: 'ㅈㅈㄱ', hint: '두 바퀴로 타는 것', answers: '자전거' },
-    { chosung: 'ㅎㄷㅍ', hint: '손에 들고 다니는 전화기', answers: '핸드폰, 휴대폰' },
-    { chosung: 'ㄱㅇㅈ', hint: '멍멍 짖는 동물', answers: '강아지' },
-    { chosung: 'ㄱㅇㅇ', hint: '야옹 하고 우는 동물', answers: '고양이' },
-    { chosung: 'ㅊㅋ', hint: '바삭한 닭 요리', answers: '치킨' },
-    { chosung: 'ㄱㅊ', hint: '배추로 담그는 발효 음식', answers: '김치' },
-    { chosung: 'ㅅㄹ', hint: '밥을 담는 그릇', answers: '사리? ' } // replaced below
-  ];
-  CHOSUNG_SAMPLES.pop();
-  CHOSUNG_SAMPLES.push({ chosung: 'ㅅㅌㅇ', hint: '가을에 입는 겉옷', answers: '스웨터' });
 
   /* ─────────── Host API handed to stage renderers ─────────── */
   const hostApi = {
@@ -408,49 +386,146 @@
     chosung: {
       build() {
         return `
-          <div class="gc-grid2">
-            <label><span class="gc-label">초성</span><input class="gc-input" id="csChosung" placeholder="예: ㄷㅎㅁㄱ"></label>
-            <label><span class="gc-label">제한 시간(초) <em>비우면 자동</em></span><input class="gc-input" id="csTime" type="number" min="5" max="180" placeholder="자동"></label>
+          <div class="gc-grid4">
+            <label><span class="gc-label">장르</span>
+              <select class="gc-select" id="csGenre">
+                <option value="all">전체 (300문항)</option>
+                <option value="food">음식 (60)</option>
+                <option value="city">도시 (60)</option>
+                <option value="movie">영화 (60)</option>
+                <option value="country">나라 (60)</option>
+                <option value="celebrity">연예인 (60)</option>
+              </select>
+            </label>
+            <label><span class="gc-label">난이도</span>
+              <select class="gc-select" id="csDifficulty">
+                <option value="all">전체</option>
+                <option value="easy">하 (20)</option>
+                <option value="medium">중 (20)</option>
+                <option value="hard">상 (20)</option>
+              </select>
+            </label>
+            <label><span class="gc-label">순서</span>
+              <select class="gc-select" id="csShuffle">
+                <option value="0">기본 순서</option>
+                <option value="1">🔀 섞기</option>
+              </select>
+            </label>
+            <label><span class="gc-label">제한 시간(초) <em>기본 10</em></span>
+              <input class="gc-input" id="csTimeSec" type="number" min="3" max="120" step="1" value="10">
+            </label>
           </div>
-          <label style="display:block"><span class="gc-label">정답 <em>쉼표로 여러 정답 허용</em></span><input class="gc-input" id="csAnswers" placeholder="예: 대한민국"></label>
-          <label style="display:block;margin-top:8px"><span class="gc-label">힌트</span><input class="gc-input" id="csHint" placeholder="예: 우리나라의 정식 명칭"></label>
-          <div class="gc-row" style="margin-top:8px">
-            <button class="btn primary" data-act="ask">📢 문제 출제</button>
-            <button class="btn" data-act="reveal">✅ 정답 공개</button>
-            <button class="btn" data-act="sample">🎲 예시</button>
-            <button class="btn danger" data-act="reset">초기화</button>
+          <div class="gc-row" style="margin-top:8px;flex-wrap:wrap">
+            <button class="btn green" data-act="start">▶ 문제 시작</button>
+            <button class="btn amber" data-act="hint">💡 힌트 공개</button>
+            <button class="btn primary" data-act="pause">⏸ 일시정지</button>
+            <button class="btn amber" data-act="reveal">📢 정답 공개</button>
+            <button class="btn primary" data-act="next">⏭ 다음 문제</button>
+            <button class="btn danger" data-act="reset">🔄 초기화</button>
           </div>
           <div class="gc-status" id="gcStatus"></div>
-          <div class="gc-feed" id="csFeed"></div>`;
+          <div class="gc-feed" id="csFeed"></div>
+          <details class="ox-custom" style="margin-top:8px">
+            <summary class="gc-label" style="cursor:pointer">✏️ 직접 문제 출제 (선택)</summary>
+            <div class="gc-grid2" style="margin-top:6px">
+              <label><span class="gc-label">초성</span><input class="gc-input" id="csChosung" placeholder="예: ㄷㅎㅁㄱ"></label>
+              <label><span class="gc-label">정답 <em>쉼표로 여러 정답 허용</em></span><input class="gc-input" id="csAnswers" placeholder="예: 대한민국"></label>
+            </div>
+            <label style="display:block;margin-top:6px"><span class="gc-label">힌트</span><input class="gc-input" id="csHint" placeholder="예: 우리나라의 정식 명칭"></label>
+            <div class="gc-row" style="margin-top:6px"><button class="btn" data-act="ask">📤 직접 출제 시작</button></div>
+          </details>`;
       },
       bind(root) {
+        const genre = root.querySelector('#csGenre');
+        const diff = root.querySelector('#csDifficulty');
+        const shuf = root.querySelector('#csShuffle');
+        const timeEl = root.querySelector('#csTimeSec');
+        if (genre) genre.onchange = () => socket.emit('host:settings', { csGenre: genre.value });
+        if (diff) diff.onchange = () => socket.emit('host:settings', { csDifficulty: diff.value });
+        if (shuf) shuf.onchange = () => socket.emit('host:settings', { csShuffle: shuf.value === '1' });
+        if (timeEl) timeEl.onchange = () => {
+          const v = parseInt(timeEl.value, 10);
+          if (isFinite(v)) socket.emit('host:settings', { csTimeSec: Math.max(3, Math.min(120, v)) });
+        };
+        root.querySelector('[data-act="start"]').onclick = () => hostApi.send('chosung:start', {});
+        root.querySelector('[data-act="hint"]').onclick = () => hostApi.send('chosung:hint', {});
+        root.querySelector('[data-act="pause"]').onclick = () => {
+          const cur = state && state.game ? state.game.status : '';
+          hostApi.send(cur === 'paused' ? 'chosung:resume' : 'chosung:pause', {});
+        };
+        root.querySelector('[data-act="reveal"]').onclick = () => hostApi.send('chosung:reveal', {});
+        root.querySelector('[data-act="next"]').onclick = () => hostApi.send('chosung:next', {});
+        root.querySelector('[data-act="reset"]').onclick = () => {
+          if (confirm('초성 퀴즈를 초기화할까요? 누적 점수와 출제 기록이 모두 지워집니다.')) hostApi.send('chosung:reset', {});
+        };
         root.querySelector('[data-act="ask"]').onclick = () => {
-          const timeVal = parseInt($('csTime').value, 10);
+          const t = root.querySelector('#csTimeSec');
+          const timeVal = t ? parseInt(t.value, 10) : NaN;
           hostApi.send('chosung:ask', {
-            chosung: $('csChosung').value, answers: $('csAnswers').value, hint: $('csHint').value,
+            chosung: $('csChosung') ? $('csChosung').value : '',
+            answers: $('csAnswers') ? $('csAnswers').value : '',
+            hint: $('csHint') ? $('csHint').value : '',
             timeLimitSec: isFinite(timeVal) ? timeVal : 0
           });
         };
-        root.querySelector('[data-act="reveal"]').onclick = () => hostApi.send('chosung:reveal', {});
-        root.querySelector('[data-act="reset"]').onclick = () => hostApi.send('chosung:reset', {});
-        root.querySelector('[data-act="sample"]').onclick = () => {
-          const s = CHOSUNG_SAMPLES[csSampleCursor++ % CHOSUNG_SAMPLES.length];
-          $('csChosung').value = s.chosung; $('csAnswers').value = s.answers; $('csHint').value = s.hint; $('csTime').value = '';
-        };
       },
       update(root, g) {
+        const st = state && state.settings ? state.settings : null;
+        const genre = root.querySelector('#csGenre');
+        if (genre && st && document.activeElement !== genre) genre.value = st.csGenre || 'all';
+        const diff = root.querySelector('#csDifficulty');
+        if (diff && st && document.activeElement !== diff) diff.value = st.csDifficulty || 'all';
+        const shuf = root.querySelector('#csShuffle');
+        if (shuf && st && document.activeElement !== shuf) shuf.value = st.csShuffle ? '1' : '0';
+        const timeEl = root.querySelector('#csTimeSec');
+        if (timeEl && st && document.activeElement !== timeEl) {
+          const want = String(st.csTimeSec || 10);
+          if (timeEl.value !== want) timeEl.value = want;
+        }
+        const active = g.status === 'open' || g.status === 'closed' || g.status === 'paused';
+        const bStart = root.querySelector('[data-act="start"]');
+        const bHint = root.querySelector('[data-act="hint"]');
+        const bPause = root.querySelector('[data-act="pause"]');
+        const bReveal = root.querySelector('[data-act="reveal"]');
+        const bNext = root.querySelector('[data-act="next"]');
+        if (bStart) bStart.disabled = g.status !== 'ready';
+        if (bHint) bHint.disabled = !active || !g.hint || g.hintRevealed;
+        if (bReveal) bReveal.disabled = !active;
+        if (bNext) bNext.disabled = g.status === 'finished';
+        if (bPause) {
+          bPause.disabled = !(g.status === 'open' || g.status === 'paused');
+          bPause.textContent = g.status === 'paused' ? '▶ 재개' : '⏸ 일시정지';
+        }
         const s = root.querySelector('#gcStatus');
-        let txt;
-        if (g.status === 'open') txt = `⏳ 출제 중 (${g.round}번 문제) · 정답자 ${g.totalCorrect}명 · 남은 시간 ${remainSec(g.endsAt)}초 / 제한 ${g.timeLimitMs / 1000}초`;
-        else if (g.status === 'revealed') txt = `✅ 정답: ${(g.answers || []).join(' / ')} · 정답자 ${g.winners.length}명`;
-        else txt = '초성·정답·힌트를 입력하고 [📢 문제 출제]를 누르세요. 빠른 정답자에게 100/70/50…점!';
-        if (s) s.textContent = txt;
+        if (s) {
+          const qb = g.isCustom ? '직접 출제' : `문제 ${g.questionNo || 0} / ${g.totalQuestions || 0}`;
+          const badge = `[${g.genreName || '-'} · ${g.difficultyName || '-'}]`;
+          const filterLine = `필터 ${g.filterGenreName || '전체 장르'} · ${g.filterDifficultyName || '전체 난이도'} (남음 ${g.filterRemaining != null ? g.filterRemaining : '-'}/${g.filterTotal != null ? g.filterTotal : '-'}문항 · 전체 진행 ${g.questionsPlayed || 0}문제)`;
+          const rule = '점수: 1등 100점 · 순위별 -1점 (최소 10점) · 누적 합산';
+          let txt;
+          if (g.status === 'open') {
+            txt = `⏳ ${qb} ${badge} · 정답자 ${g.totalCorrect || 0}명 · 남은 시간 ${remainSec(g.endsAt)}초 / ${g.timeLimitMs / 1000}초 · ${rule}`;
+          } else if (g.status === 'paused') {
+            txt = `⏸ 일시정지 중 — 남은 시간 ${((g.remainingMs || 0) / 1000).toFixed(1)}초 · ${qb} ${badge} · 정답자 ${g.totalCorrect || 0}명 · [▶ 재개]를 누르면 이어서 진행됩니다. · ${rule}`;
+          } else if (g.status === 'closed') {
+            txt = `⏰ 제출 마감 (시간 종료) · ${qb} ${badge} · 정답자 ${g.totalCorrect || 0}명 · [💡 힌트 공개] · [📢 정답 공개] · [⏭ 다음 문제] 중 선택하세요. · ${rule}`;
+          } else if (g.status === 'revealed') {
+            const ali = (g.aliases && g.aliases.length) ? ` (인정: ${g.aliases.join(', ')})` : '';
+            txt = `✅ 정답: ${g.answer || (g.answers || []).join(' / ')}${ali} · ${qb} ${badge} · 정답자 ${g.totalCorrect || 0}명 · 힌트: ${g.hint || '—'} · [⏭ 다음 문제]를 누르세요.`;
+          } else if (g.status === 'finished') {
+            const top = g.ranking && g.ranking[0];
+            txt = `🏁 초성 퀴즈 종료! 전체 ${g.questionsPlayed || 0}문제 진행 · 1위 ${top ? `${top.nickname} (${top.score}점 · 정답 ${top.correctCount}개)` : '—'} · 다른 장르·난이도를 고르면 이어서 출제할 수 있습니다. (🔄 초기화는 누적 점수·기록 삭제)`;
+          } else {
+            txt = `준비 완료 — ${filterLine} · 제한 ${g.timeLimitMs / 1000}초(기본 10초) · [▶ 문제 시작]을 누르세요. 문제가 출제되면 10초 뒤 제출이 자동 마감됩니다. · ${rule}`;
+          }
+          s.textContent = txt + (g.status === 'ready' ? '' : `\n${filterLine}`);
+        }
         const feed = root.querySelector('#csFeed');
         if (feed) {
-          if (g.status === 'open' && g.round !== csFeedRound) { csFeedRound = g.round; csFeed = []; }
+          if (g.round !== csFeedRound) { csFeedRound = g.round; csFeed = []; }
           const items = csFeed.slice(-8).map((x) =>
             x.type === 'correct'
-              ? `<div>🎉 ${x.rank}등 <b>${esc(x.nickname)}</b> → ${esc(x.answer)} (+${x.points}점)</div>`
+              ? `<div>🎉 ${x.rank}등 <b>${esc(x.nickname)}</b> · ${((x.elapsedMs || 0) / 1000).toFixed(2)}초 → ${esc(x.answer)} (+${x.points}점)</div>`
               : `<div class="wrong">❌ ${esc(x.nickname)}: ${esc(x.text)}</div>`
           ).join('');
           feed.innerHTML = items;
@@ -746,6 +821,8 @@
         refreshControls();
       } else if (frame.t === 'dog' || frame.t === 'ten') {
         refreshControls();
+      } else if (frame.t === 'chosung') {
+        refreshControls();
       } else if (frame.t === 'snow') {
         if (frame.aliveCount != null) snowAliveLive = frame.aliveCount;
         else if (Array.isArray(frame.entities)) snowAliveLive = frame.entities.filter((e) => e[2] === 1).length;
@@ -758,9 +835,10 @@
       if (ev.name === 'ox:ask') oxTally = { O: 0, X: 0, answered: 0 };
       if (ev.name === 'color:round') colorAnsweredLive = 0;
       if (ev.name === 'snow:finish' || ev.name === 'snow:start') snowAliveLive = null;
-      if (ev.name === 'chosung:correct') csFeed.push({ type: 'correct', ...ev.data });
-      if (ev.name === 'chosung:wrong') csFeed.push({ type: 'wrong', ...ev.data });
-      if (ev.name === 'chosung:ask') { csFeed = []; csFeedRound = ev.data.round; }
+      if (ev.name === 'chosung:correct') { csFeed.push({ type: 'correct', ...ev.data }); if (csFeed.length > 60) csFeed.shift(); }
+      if (ev.name === 'chosung:wrong') { csFeed.push({ type: 'wrong', ...ev.data }); if (csFeed.length > 60) csFeed.shift(); }
+      if (ev.name === 'chosung:ask') { csFeed = []; csFeedRound = ev.data.round; refreshControls(); }
+      if (ev.name === 'chosung:close' || ev.name === 'chosung:reveal' || ev.name === 'chosung:hint' || ev.name === 'chosung:pause' || ev.name === 'chosung:resume' || ev.name === 'chosung:finish') refreshControls();
       if (ev.name === 'ox:reveal' || ev.name === 'ox:ask' || ev.name === 'ox:finish' || ev.name === 'ten:result' || ev.name === 'dog:winner') refreshControls();
       if (stage && stage.event) { try { stage.event(ev.name, ev.data); } catch (e) { console.error('event err', e); } }
     });

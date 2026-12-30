@@ -97,7 +97,7 @@ const GAMES = [
   { id: 'rowing', emoji: '🚣', name: '조정 광클 배틀', desc: '관객 광클로 100m 조정 레이스! 빠른 손가락이 이긴다' },
   { id: 'lotto', emoji: '🎲', name: '로또 추첨기', desc: '유리 믹서에서 공이 뽑혀 챔버로 상승! 번호·이름·참여자 추첨' },
   { id: 'ox', emoji: '⭕', name: 'OX 퀴즈', desc: '넌센스·역사·상식 30문항! 10초 타이머·누적 점수 OX 퀴즈' },
-  { id: 'chosung', emoji: '🔤', name: '초성 퀴즈', desc: '초성을 보고 정답을 입력! 빠른 정답자가 점수를 따간다' },
+  { id: 'chosung', emoji: '🔤', name: '초성 퀴즈', desc: '300문항(5장르·3난이도)! 10초 타이머·속도 순위 100점 누적 초성 퀴즈' },
   { id: 'balloon', emoji: '🎈', name: '풍선 터뜨리기', desc: '화면 가득 풍선을 터치로 터뜨려 점수를 모아라' },
   { id: 'ten', emoji: '🙈', name: '눈감고 10초', desc: '눈을 감고 10초를 세어 멈춰라! 오차가 적을수록 승리' },
   { id: 'color', emoji: '🌈', name: '색깔 눈치 게임', desc: '글자가 아닌 "색깔"을 찾아라! 틀리면 탈락' },
@@ -187,7 +187,11 @@ const settings = {
   danmaku: true,
   oxCategory: 'all',    // all | nonsense | history | general
   oxDifficulty: 'all',  // all | 하 | 중 | 상
-  oxShuffle: false      // false = 기본 순서, true = 섞기
+  oxShuffle: false,     // false = 기본 순서, true = 섞기
+  csGenre: 'all',       // all | food | city | movie | country | celebrity
+  csDifficulty: 'all',  // all | easy | medium | hard
+  csShuffle: false,     // false = 기본 순서, true = 섞기
+  csTimeSec: 10         // 초성 퀴즈 제한 시간(초) — 기본 10초, 0초가 되면 제출 자동 마감
 };
 
 const participants = new Map(); // clientId -> { id, nickname, team, score, color, socketId, connected, joinedAt }
@@ -1099,107 +1103,558 @@ function createOx() {
   return g;
 }
 
-/* ─────────── 4. 🔤 초성 퀴즈 ─────────── */
+/* ─────────── 4. 🔤 초성 퀴즈 (300문항 · 5장르 × 3난이도 · 10초 타이머 · 속도 순위 100점 누적) ─────────── */
 
+const CS_BANK = require('./chosung-bank.js');
+const CS_QUESTIONS = CS_BANK.QUESTIONS;
+const CS_GENRES = CS_BANK.GENRES;
+const CS_DIFFS = CS_BANK.DIFFICULTIES;
+const CS_GENRE_KEYS = Object.keys(CS_GENRES);
+const CS_DIFF_KEYS = Object.keys(CS_DIFFS);
+/** 기본 제한 시간 10초 (호스트가 csTimeSec 으로 3~120초 조절 가능) */
+const CS_TIME_MS = 10000;
+const CS_MIN_SEC = 3;
+const CS_MAX_SEC = 120;
+/** C4: 표시 마감(endsAt)은 정확히 10.0초, 서버 수용은 마지막 순간 제출용 +300ms 유예 */
+const CS_GRACE_MS = 300;
+
+function chosungBankFilter(genre, difficulty) {
+  const g = CS_GENRE_KEYS.includes(genre) ? genre : 'all';
+  const d = CS_DIFF_KEYS.includes(difficulty) ? difficulty : 'all';
+  return CS_QUESTIONS.filter((q) => (g === 'all' || q.genre === g) && (d === 'all' || q.difficulty === d));
+}
+function chosungGenreName(genre) { return genre === 'all' ? '전체 장르' : (CS_GENRES[genre] || genre); }
+function chosungDiffName(difficulty) { return difficulty === 'all' ? '전체 난이도' : (CS_DIFFS[difficulty] || difficulty); }
+
+/**
+ * 초성 퀴즈 게임 상태.
+ *  - 점수: 문제마다 정답을 가장 빨리 쓴 순서(서버 수신 순)로 1등 100점, 2등 99점, 3등 98점 … 최소 10점.
+ *  - 누적: 점수·정답 수·정답까지 걸린 총 시간을 게임 내내 누적하며, [🔄 초기화] 때만 되돌린다.
+ *  - 타이머: 기본 10초. endsAt(표시 마감)이 지나면 /play 입력이 잠기고, +300ms 유예 뒤 서버가 제출 창을 닫는다(closed).
+ *  - 일시정지: 진행 중인 문제를 멈추면 남은 시간을 저장하고 상태를 paused 로 둔다. 재개 시 이어서 진행하며
+ *    일시정지 동안 흐른 시간은 elapsedMs 에서 제외한다(askedAt 을 그만큼 뒤로 민다).
+ *  - 필터 전환: 장르·난이도를 바꾸면 새 덱을 만들되 이미 출제한 문제는 뒤로 보내고 누적 점수·기록은 유지한다.
+ */
 function createChosung() {
   const g = {
-    id: 'chosung', timers: [], status: 'ready', chosung: '', hint: '', answers: [],
-    timeLimitMs: 20000, endsAt: null, round: 0, winners: [], wrongFeed: [], correctMap: {}, totalCorrect: 0
+    id: 'chosung', timers: [], status: 'ready',
+    list: [], idx: -1, round: 0, questionsPlayed: 0,
+    questionNo: 0, deckTotal: 0,
+    genre: '', genreName: '', difficulty: '', difficultyName: '', isCustom: false,
+    chosung: '', answer: '', aliases: [], answers: [], hint: '', hintRevealed: false,
+    askedIds: new Set(), history: [], results: null,
+    timeLimitMs: CS_TIME_MS, endsAt: null, acceptUntil: null, askedAt: 0,
+    remainingMs: 0, pausedAt: null,
+    winners: [], correctMap: {}, totalCorrect: 0, wrongFeed: [], wrongCount: 0,
+    stats: {},            // clientId -> { score, correctCount, totalCorrectMs, lastRank, lastElapsedMs, lastPoints, lastRound }
+    _lastWrongHost: 0, _lastTick: 0, _lastPlayTick: 0, _scoreSeq: 0,
+    _rankCache: null, _rankMap: null, _rankAt: 0, _meRefresh: null
   };
-
-  g.start = function () { return true; };
-
-  function norm(s) {
-    return String(s || '').toLowerCase().replace(/\s+/g, '').replace(/[.!?,~'"()\[\]…·]/g, '');
+  let meRefreshTimer = null;
+  function clearMeRefreshTimer() {
+    if (meRefreshTimer) { clearTimeout(meRefreshTimer); meRefreshTimer = null; }
+    g._meRefresh = null;
   }
 
-  function revealChosung() {
-    if (g.status !== 'open') return;
-    g.status = 'revealed'; g.endsAt = null;
-    // M4/H2: 호스트에는 전체 정답자, 관객에게는 상위 30명만 노출
-    emitEvent('chosung:reveal', { answers: g.answers, winners: g.winners, totalWinners: g.winners.length }, true,
-      { answers: g.answers, winners: g.winners.slice(0, 30).map((w) => ({ nickname: w.nickname, answer: w.answer, rank: w.rank, color: w.color })), totalWinners: g.winners.length });
+  function csTimeLimitMs() {
+    const sec = Number(settings.csTimeSec);
+    const ok = isFinite(sec) && sec > 0 ? Math.max(CS_MIN_SEC, Math.min(CS_MAX_SEC, sec)) : CS_TIME_MS / 1000;
+    return Math.round(ok * 1000);
+  }
+  function filterState() {
+    const genre = CS_GENRE_KEYS.includes(settings.csGenre) ? settings.csGenre : 'all';
+    const difficulty = CS_DIFF_KEYS.includes(settings.csDifficulty) ? settings.csDifficulty : 'all';
+    const all = chosungBankFilter(genre, difficulty);
+    let remaining = 0;
+    for (const q of all) if (!g.askedIds.has(q.id)) remaining++;
+    return { genre, difficulty, total: all.length, remaining, all };
+  }
+  function invalidateRanking() { g._rankAt = 0; }
+
+  /** 현재 필터의 덱을 다시 만든다 — 안 푼 문제를 앞에, 이미 푼 문제는 뒤에(필요할 때만 반복) */
+  function rebuildDeck() {
+    const fs = filterState();
+    const unasked = fs.all.filter((q) => !g.askedIds.has(q.id));
+    const asked = fs.all.filter((q) => g.askedIds.has(q.id));
+    const u = settings.csShuffle ? shuffle(unasked) : unasked;
+    const a = settings.csShuffle ? shuffle(asked) : asked;
+    g.list = u.concat(a);
+    g.idx = -1;
+    // 모든 문제를 소진했는데 필터가 바뀌어 새 문제가 생기면 다시 진행 가능 상태로
+    if (g.status === 'finished' && unasked.length > 0) {
+      g.status = 'ready';
+      if (phase === 'finished') { phase = 'playing'; pausedAt = null; }
+    }
+    return fs;
+  }
+
+  function resetCurrentFields() {
+    g.questionNo = 0; g.deckTotal = g.list.length;
+    g.genre = ''; g.genreName = ''; g.difficulty = ''; g.difficultyName = ''; g.isCustom = false;
+    g.chosung = ''; g.answer = ''; g.aliases = []; g.answers = []; g.hint = ''; g.hintRevealed = false;
+    g.timeLimitMs = csTimeLimitMs(); g.endsAt = null; g.acceptUntil = null; g.askedAt = 0;
+    g.remainingMs = 0; g.pausedAt = null;
+    g.winners = []; g.correctMap = {}; g.totalCorrect = 0; g.wrongFeed = []; g.wrongCount = 0;
+  }
+
+  function prepare() {
+    clearGameTimers(g);
+    clearMeRefreshTimer();
+    g.askedIds = new Set();
+    g.history = []; g.results = null;
+    g.round = 0; g.questionsPlayed = 0;
+    g.stats = {};
+    g._lastWrongHost = 0; g._lastTick = 0; g._lastPlayTick = 0; g._scoreSeq = 0;
+    rebuildDeck();
+    resetCurrentFields();
+    g.status = g.list.length ? 'ready' : 'finished';
+    invalidateRanking();
+  }
+
+  function loadQuestion(item, idx) {
+    g.idx = idx;
+    g.isCustom = !!item.isCustom;
+    g.genre = item.genre || (g.isCustom ? 'custom' : '');
+    g.genreName = g.isCustom ? '직접 출제' : (CS_GENRES[item.genre] || item.genre || '—');
+    g.difficulty = item.difficulty || '';
+    g.difficultyName = g.isCustom ? '직접' : (CS_DIFFS[item.difficulty] || item.difficulty || '—');
+    g.chosung = String(item.chosung || '').slice(0, 60);
+    g.answer = String(item.answer || (item.answers && item.answers[0]) || '').slice(0, 60);
+    g.aliases = Array.isArray(item.aliases) ? item.aliases.slice(0, 10).map((s) => String(s).slice(0, 60)) : [];
+    g.answers = [g.answer].concat(g.aliases).filter(Boolean);
+    g.hint = String(item.hint || '').slice(0, 200);
+    g.hintRevealed = false;
+    g.questionNo = g.isCustom ? 0 : (idx >= 0 ? idx + 1 : 0);
+    g.deckTotal = g.list.length;
+    g.winners = []; g.correctMap = {}; g.totalCorrect = 0; g.wrongFeed = []; g.wrongCount = 0;
+    g.endsAt = null; g.acceptUntil = null; g.remainingMs = 0; g.pausedAt = null;
+    g.timeLimitMs = csTimeLimitMs();
+  }
+
+  function openQuestion(secOverride) {
+    clearGameTimers(g);
+    let sec = Number(secOverride);
+    if (!isFinite(sec) || sec <= 0) sec = csTimeLimitMs() / 1000;
+    sec = Math.max(CS_MIN_SEC, Math.min(CS_MAX_SEC, sec));
+    g.timeLimitMs = Math.round(sec * 1000);
+    g.askedAt = Date.now();
+    g.endsAt = g.askedAt + g.timeLimitMs;
+    g.acceptUntil = g.endsAt + CS_GRACE_MS;
+    g.remainingMs = 0; g.pausedAt = null;
+    g.winners = []; g.correctMap = {}; g.totalCorrect = 0; g.wrongFeed = []; g.wrongCount = 0;
+    g._lastTick = 0; g._lastPlayTick = 0;
+    g.round++; g.questionsPlayed = g.round;
+    g.status = 'open';
+    if (phase === 'finished' || phase === 'lobby') { phase = 'playing'; pausedAt = null; }
+    gLater(g.timeLimitMs + CS_GRACE_MS, () => { if (g.status === 'open') closeChosung(true); });
+    emitEvent('chosung:ask', {
+      round: g.round, questionsPlayed: g.questionsPlayed, questionNo: g.questionNo, totalQuestions: g.deckTotal,
+      isCustom: g.isCustom, genre: g.genre, genreName: g.genreName, difficulty: g.difficulty, difficultyName: g.difficultyName,
+      chosung: g.chosung, timeLimitMs: g.timeLimitMs, endsAt: g.endsAt
+    });
     broadcastAll();
   }
 
+  /** 제한 시간 만료 — 제출 창을 닫는다 (status: closed). 정답 공개·힌트 공개는 이후에도 가능 */
+  function closeChosung(auto) {
+    if (g.status !== 'open') return;
+    clearGameTimers(g);
+    g.status = 'closed'; g.endsAt = null; g.acceptUntil = null; g.remainingMs = 0; g.pausedAt = null;
+    emitEvent('chosung:close', {
+      round: g.round, questionNo: g.questionNo, totalQuestions: g.deckTotal,
+      totalCorrect: g.totalCorrect, auto: !!auto
+    });
+    broadcastAll();
+  }
+
+  function pauseChosung() {
+    if (g.status !== 'open') { toastHost('진행 중인 문제만 일시정지할 수 있습니다.', 'warn'); return; }
+    clearGameTimers(g);
+    g.remainingMs = Math.max(0, (g.endsAt || Date.now()) - Date.now());
+    g.pausedAt = Date.now();
+    g.endsAt = null; g.acceptUntil = null;
+    g.status = 'paused';
+    emitEvent('chosung:pause', { round: g.round, remainingMs: g.remainingMs, timeLimitMs: g.timeLimitMs });
+    broadcastAll();
+  }
+
+  function resumeChosung() {
+    if (g.status !== 'paused') { toastHost('일시정지된 문제가 없습니다.', 'warn'); return; }
+    const nowTs = Date.now();
+    const pausedMs = Math.max(0, nowTs - (g.pausedAt || nowTs));
+    g.askedAt += pausedMs; // 일시정지 동안 흐른 시간은 응답 속도에서 제외
+    const rem = Math.max(0, g.remainingMs || 0);
+    g.endsAt = nowTs + rem;
+    g.acceptUntil = g.endsAt + CS_GRACE_MS;
+    g.pausedAt = null; g.remainingMs = 0;
+    g.status = 'open';
+    clearGameTimers(g);
+    gLater(rem + CS_GRACE_MS, () => { if (g.status === 'open') closeChosung(true); });
+    emitEvent('chosung:resume', { round: g.round, endsAt: g.endsAt, timeLimitMs: g.timeLimitMs, remainingMs: rem });
+    broadcastAll();
+  }
+
+  function revealChosung(auto) {
+    if (g.status !== 'open' && g.status !== 'closed' && g.status !== 'paused') return;
+    clearGameTimers(g);
+    g.status = 'revealed'; g.endsAt = null; g.acceptUntil = null; g.remainingMs = 0; g.pausedAt = null;
+    g.hintRevealed = true;
+    invalidateRanking();
+    const winnersFull = g.winners.map((w) => ({
+      id: w.id, nickname: w.nickname, team: w.team, color: w.color, answer: w.answer,
+      rank: w.rank, elapsedMs: w.elapsedMs, points: w.points
+    }));
+    const rec = {
+      round: g.round, questionNo: g.questionNo, totalQuestions: g.deckTotal, isCustom: g.isCustom,
+      genre: g.genre, genreName: g.genreName, difficulty: g.difficulty, difficultyName: g.difficultyName,
+      chosung: g.chosung, answer: g.answer, aliases: g.aliases, answers: g.answers, hint: g.hint,
+      totalCorrect: g.totalCorrect, winners: winnersFull.slice(0, 100), auto: !!auto
+    };
+    g.history.push(rec);
+    if (g.history.length > 200) g.history.shift();
+    const playWinners = winnersFull.slice(0, 30).map((w) => ({
+      nickname: w.nickname, answer: w.answer, rank: w.rank, color: w.color, elapsedMs: w.elapsedMs, points: w.points
+    }));
+    emitEvent('chosung:reveal', { ...rec, totalWinners: g.totalCorrect }, true,
+      { ...rec, winners: playWinners, totalWinners: g.totalCorrect });
+    broadcastAll();
+  }
+
+  function finishChosung() {
+    if (g.status === 'finished') return;
+    clearGameTimers(g);
+    g.status = 'finished'; g.endsAt = null; g.acceptUntil = null; g.remainingMs = 0; g.pausedAt = null;
+    phase = 'finished'; pausedAt = null;
+    invalidateRanking();
+    g.results = cachedRanking().rows.map((r) => ({
+      rank: r.rank, id: r.id, nickname: r.nickname, team: r.team, color: r.color,
+      score: r.score, correctCount: r.correctCount, totalCorrectMs: r.totalCorrectMs
+    }));
+    emitEvent('chosung:finish', { results: g.results.slice(0, 10), totalQuestions: g.questionsPlayed }, true,
+      { results: g.results.slice(0, 10), totalQuestions: g.questionsPlayed });
+    broadcastAll();
+  }
+
+  /** 누적 순위 — 점수 내림차순, 동점이면 정답 수 많은 순, 그다음 정답까지 걸린 총 시간이 짧은 순 */
+  function computeStandings() {
+    const rows = [];
+    for (const p of participants.values()) {
+      const st = g.stats[p.id] || null;
+      rows.push({
+        id: p.id, nickname: p.nickname, team: p.team, color: p.color, connected: p.connected,
+        score: p.score, correctCount: st ? st.correctCount : 0, totalCorrectMs: st ? st.totalCorrectMs : 0,
+        lastRank: st ? st.lastRank : 0, lastElapsedMs: st ? st.lastElapsedMs : null, lastPoints: st ? st.lastPoints : 0,
+        joinedAt: p.joinedAt
+      });
+    }
+    rows.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      if (b.correctCount !== a.correctCount) return b.correctCount - a.correctCount;
+      const ta = a.correctCount > 0 ? a.totalCorrectMs : Infinity;
+      const tb = b.correctCount > 0 ? b.totalCorrectMs : Infinity;
+      if (ta !== tb) return ta - tb;
+      return a.joinedAt - b.joinedAt;
+    });
+    for (let i = 0; i < rows.length; i++) rows[i].rank = i + 1;
+    return rows;
+  }
+  /**
+   * 누적 순위 캐시 — 1,000명이 동시에 정답을 내도 정렬은 150ms 에 한 번만 한다.
+   * (방송 1회·같은 순간의 개인 me 푸시 여러 건이 같은 결과를 재사용 → O(N² log N) 방지)
+   */
+  function cachedRanking(force) {
+    const nowTs = Date.now();
+    const key = participants.size + '|' + g.round + '|' + g.status;
+    if (!force && g._rankCache && g._rankMap && g._rankAt && (nowTs - g._rankAt) < 150
+      && g._rankKey === key && g._rankCacheLen === (g._rankCache ? g._rankCache.length : -1)) {
+      return { rows: g._rankCache, map: g._rankMap };
+    }
+    const rows = computeStandings();
+    const map = new Map();
+    for (const r of rows) map.set(r.id, r.rank);
+    g._rankCache = rows; g._rankMap = map; g._rankKey = key; g._rankAt = nowTs;
+    g._rankCacheLen = rows.length;
+    return { rows, map };
+  }
+
+  /** 정답자 본인에게만 즉시 최신 누적 점수·순위(me) 푸시 — 전원 브로드캐스트 없음 */
+  function pushMeToPlayer(p) {
+    if (!p) return;
+    const s = playerSocket(p.id);
+    if (!s) return;
+    try {
+      const mg = g.meSnapshot(p.id);
+      s.emit('me', {
+        me: { id: p.id, nickname: p.nickname, team: p.team, score: p.score, color: p.color, rank: mg.meRank || null },
+        game: mg,
+        seq: ++playStateSeq
+      });
+    } catch (e) { /* ignore */ }
+  }
+  /** 같은 순간 정답자 여럿의 순위를 300ms 뒤 한 번만 재계산해 각자에게 me 푸시 */
+  function scheduleMeRefresh(p) {
+    g._meRefresh = g._meRefresh || new Set();
+    g._meRefresh.add(p.id);
+    if (meRefreshTimer) return;
+    meRefreshTimer = setTimeout(() => {
+      meRefreshTimer = null;
+      const ids = g._meRefresh ? Array.from(g._meRefresh) : [];
+      g._meRefresh = new Set();
+      invalidateRanking();
+      for (const cid of ids) {
+        const pp = participants.get(cid);
+        if (pp && pp.connected) pushMeToPlayer(pp);
+      }
+    }, 300);
+    if (meRefreshTimer.unref) meRefreshTimer.unref();
+  }
+
+  g.start = function () {
+    if (g.status === 'finished') {
+      toastHost('모든 문제가 끝났습니다. 다른 장르·난이도를 고르거나 [🔄 초기화]를 누르세요.', 'warn');
+      return false;
+    }
+    return true;
+  };
+
   g.action = function (type, payload) {
-    if (type === 'chosung:ask') {
-      const ch = String((payload && payload.chosung) || '').trim().slice(0, 40);
-      const hint = String((payload && payload.hint) || '').trim().slice(0, 120);
+    if (type === 'chosung:start') {
+      if (phase === 'paused') { toastHost('일시정지 중입니다. 재개 후 시작하세요.', 'warn'); return; }
+      if (g.status === 'open' || g.status === 'paused' || g.status === 'closed' || g.status === 'revealed') {
+        toastHost('이미 문제가 진행 중입니다. [⏭ 다음 문제]를 누르세요.', 'warn'); return;
+      }
+      if (g.status === 'finished') { toastHost('모든 문제가 끝났습니다. 다른 장르·난이도를 고르거나 [🔄 초기화]를 누르세요.', 'warn'); return; }
+      if (!g.list.length) rebuildDeck();
+      if (!g.list.length) { toastHost('출제할 문제가 없습니다.', 'warn'); return; }
+      loadQuestion(g.list[0], 0);
+      g.askedIds.add(g.list[0].id);
+      openQuestion(payload && payload.timeLimitSec);
+    } else if (type === 'chosung:ask') {
+      // 직접 출제(커스텀 문제) — 기존 기능 유지. 점수는 누적 순위 규칙(1등 100점…)을 그대로 따른다.
+      if (phase === 'paused') { toastHost('일시정지 중입니다. 재개 후 시작하세요.', 'warn'); return; }
+      const ch = String((payload && payload.chosung) || '').trim().slice(0, 60);
+      const hint = String((payload && payload.hint) || '').trim().slice(0, 200);
       const raw = Array.isArray(payload && payload.answers) ? payload.answers.join(',') : String((payload && payload.answers) || '');
       const answers = raw.split(/[,\n/]/).map((s) => s.trim()).filter(Boolean).slice(0, 10);
-      let sec = Number(payload && payload.timeLimitSec);
-      if (!isFinite(sec) || sec <= 0) sec = DIFF[settings.difficulty].chosungSec;
-      sec = Math.max(5, Math.min(180, sec));
       if (!ch) { toastHost('초성을 입력하세요. (예: ㄷㅎㅁㄱ)', 'warn'); return; }
       if (answers.length === 0) { toastHost('정답을 입력하세요. (쉼표로 여러 정답 허용)', 'warn'); return; }
-      clearGameTimers(g);
-      if (phase === 'finished' || phase === 'lobby') { phase = 'playing'; pausedAt = null; }
-      g.chosung = ch; g.hint = hint; g.answers = answers;
-      g.timeLimitMs = Math.round(sec * 1000); g.endsAt = Date.now() + g.timeLimitMs;
-      g.winners = []; g.wrongFeed = []; g.correctMap = {}; g.totalCorrect = 0; g.round++; g.status = 'open';
-      gLater(g.timeLimitMs, () => { if (g.status === 'open') revealChosung(); });
-      emitEvent('chosung:ask', { round: g.round, chosung: ch, hint, timeLimitMs: g.timeLimitMs, endsAt: g.endsAt });
+      loadQuestion({ genre: 'custom', difficulty: '', chosung: ch, answer: answers[0], aliases: answers.slice(1), hint, isCustom: true }, g.idx);
+      openQuestion(payload && payload.timeLimitSec);
+    } else if (type === 'chosung:hint') {
+      if (g.status !== 'open' && g.status !== 'closed' && g.status !== 'paused') { toastHost('진행 중인 문제가 없습니다.', 'warn'); return; }
+      if (!g.hint) { toastHost('이 문제에는 힌트가 없습니다.', 'warn'); return; }
+      if (g.hintRevealed) { toastHost('이미 힌트가 공개되었습니다.', 'warn'); return; }
+      g.hintRevealed = true;
+      emitEvent('chosung:hint', { round: g.round, hint: g.hint }, true);
       broadcastAll();
+    } else if (type === 'chosung:pause') {
+      pauseChosung();
+    } else if (type === 'chosung:resume') {
+      resumeChosung();
     } else if (type === 'chosung:reveal') {
-      if (g.status === 'open') revealChosung();
+      if (g.status === 'open' || g.status === 'closed' || g.status === 'paused') revealChosung(false);
+      else toastHost('진행 중인 문제가 없습니다.', 'warn');
+    } else if (type === 'chosung:next' || type === 'chosung:advance') {
+      if (phase === 'paused') { toastHost('일시정지 중입니다. 재개 후 진행하세요.', 'warn'); return; }
+      if (g.status === 'open' || g.status === 'paused') revealChosung(false);
+      if (g.status === 'finished') { toastHost('마지막 문제까지 모두 끝났습니다.', 'warn'); return; }
+      let nextIdx = g.idx < 0 ? 0 : g.idx + 1;
+      if (nextIdx >= g.list.length) { finishChosung(); return; }
+      loadQuestion(g.list[nextIdx], nextIdx);
+      g.askedIds.add(g.list[nextIdx].id);
+      openQuestion();
     } else if (type === 'chosung:reset') {
+      // 🔄 초기화 — 누적 점수·정답 기록·출제 이력을 모두 되돌린다 (필터 전환과 달리 여기서만 초기화)
       clearGameTimers(g);
-      g.status = 'ready'; g.chosung = ''; g.hint = ''; g.answers = []; g.endsAt = null; g.winners = []; g.wrongFeed = []; g.correctMap = {}; g.totalCorrect = 0;
+      for (const [cid, st] of Object.entries(g.stats)) {
+        const p = participants.get(cid);
+        if (p && st && st.score) p.score = Math.max(0, p.score - st.score);
+      }
+      g.stats = {};
+      g.askedIds = new Set();
+      g.history = []; g.results = null;
+      g.round = 0; g.questionsPlayed = 0;
+      g._scoreSeq = 0;
+      clearMeRefreshTimer();
+      rebuildDeck();
+      resetCurrentFields();
+      g.status = g.list.length ? 'ready' : 'finished';
+      invalidateRanking();
       broadcastAll();
     }
   };
 
+  /** 장르·난이도·섞기·제한시간 설정이 바뀔 때 — 누적 점수와 출제 이력은 그대로 두고 덱만 새로 만든다 */
+  g.onSettingsChange = function () {
+    rebuildDeck();
+    if (g.status !== 'open' && g.status !== 'paused' && g.status !== 'closed' && g.status !== 'revealed' && g.status !== 'finished') {
+      g.status = g.list.length ? 'ready' : 'finished';
+    }
+    if (g.status === 'ready') resetCurrentFields();
+    invalidateRanking();
+  };
+
+  g.onJoin = function () { invalidateRanking(); };
+
+  g.onScoreReset = function () {
+    for (const st of Object.values(g.stats)) st.score = 0;
+    invalidateRanking();
+  };
+
   g.playAction = function (type, payload, p, socket) {
-    if (type !== 'chosung:submit' || g.status !== 'open') return;
-    if (g.correctMap[p.id]) return;
-    if (!rateOk(socket, 'chosung', 2, 1500)) return;
+    if (type !== 'chosung:submit' || !p) return;
+    if (g.status === 'paused') {
+      if (rateOk(socket, 'chosungPaused', 2, 1000)) emitEventToPlayer(p.id, 'chosung:paused', { round: g.round, remainingMs: g.remainingMs });
+      return;
+    }
+    if (g.status !== 'open') {
+      if (rateOk(socket, 'chosungClosed', 2, 1000)) emitEventToPlayer(p.id, 'chosung:closed', { round: g.round, reason: g.status });
+      return;
+    }
+    const nowTs = Date.now();
+    if (!g.askedAt || (g.acceptUntil && nowTs > g.acceptUntil)) {
+      if (rateOk(socket, 'chosungClosed', 2, 1000)) emitEventToPlayer(p.id, 'chosung:closed', { round: g.round, reason: 'timeout' });
+      return;
+    }
+    if (g.correctMap[p.id]) return; // 이미 이번 문제 정답 — 중복 가점 없음
+    if (!rateOk(socket, 'chosung', 3, 1000)) return;
     const text = String((payload && payload.text) || '').trim().slice(0, 40);
     if (!text) return;
-    const nt = norm(text);
-    const ok = nt.length > 0 && g.answers.some((a) => norm(a) === nt);
-    const elapsed = Math.max(0, g.timeLimitMs - Math.max(0, g.endsAt - Date.now()));
+    const nt = CS_BANK.normalizeAnswer(text);
+    const ok = nt.length > 0 && g.answers.some((a) => CS_BANK.normalizeAnswer(a) === nt);
     if (ok) {
       const rank = g.winners.length + 1;
-      const pts = [100, 70, 50, 30, 20, 10][Math.min(rank - 1, 5)] || 10;
-      const w = { id: p.id, nickname: p.nickname, team: p.team, color: p.color, answer: text, rank, elapsedMs: Math.round(elapsed), points: pts };
-      g.winners.push(w); g.correctMap[p.id] = w; g.totalCorrect++; addScore(p.id, pts);
-      // C5: 고빈도 이벤트는 호스트 전용 + 정답자 본인에게만 개인 이벤트 전달
+      const points = CS_BANK.rankPoints(rank);
+      const elapsedMs = Math.max(0, nowTs - g.askedAt);
+      const w = { id: p.id, nickname: p.nickname, team: p.team, color: p.color, answer: text, rank, elapsedMs, points, round: g.round };
+      g.winners.push(w); g.correctMap[p.id] = w; g.totalCorrect++;
+      const st = g.stats[p.id] || (g.stats[p.id] = { score: 0, correctCount: 0, totalCorrectMs: 0, lastRank: 0, lastElapsedMs: null, lastPoints: 0, lastRound: 0 });
+      st.score += points; st.correctCount += 1; st.totalCorrectMs += elapsedMs;
+      st.lastRank = rank; st.lastElapsedMs = elapsedMs; st.lastPoints = points; st.lastRound = g.round;
+      addScore(p.id, points);
+      g._scoreSeq++;
+      // C5: 정답 이벤트는 호스트(피드)와 정답자 본인에게만 — 1,000명 전원 브로드캐스트 없음
       emitEvent('chosung:correct', w, false);
       emitEventToPlayer(p.id, 'chosung:correct', w);
-      broadcastHost();
+      pushMeToPlayer(p);
+      scheduleMeRefresh(p);
+      broadcastHostThrottled(250);
     } else {
+      g.wrongCount++;
       g.wrongFeed.push({ nickname: p.nickname, text });
-      if (g.wrongFeed.length > 30) g.wrongFeed.shift();
-      const wrongData = { id: p.id, nickname: p.nickname, text, total: g.wrongFeed.length };
-      emitEvent('chosung:wrong', wrongData, false);
+      if (g.wrongFeed.length > 40) g.wrongFeed.shift();
+      const wrongData = { id: p.id, nickname: p.nickname, text, total: g.wrongCount };
+      // 호스트 피드 스로틀(120ms) + 오답자 본인에게만 개인 피드백
+      if (nowTs - (g._lastWrongHost || 0) >= 120) { g._lastWrongHost = nowTs; emitEvent('chosung:wrong', wrongData, false); }
       emitEventToPlayer(p.id, 'chosung:wrong', wrongData);
     }
   };
 
-  g.onResume = function (ms) { if (g.status === 'open' && g.endsAt) g.endsAt += ms; };
+  g.tick = function () {
+    if (g.status !== 'open') return;
+    const nowTs = Date.now();
+    if (nowTs - (g._lastTick || 0) < 100) return;
+    g._lastTick = nowTs;
+    const frame = {
+      t: 'chosung', status: 'open', round: g.round,
+      remainingMs: Math.max(0, (g.endsAt || 0) - nowTs), timeLimitMs: g.timeLimitMs, totalCorrect: g.totalCorrect
+    };
+    hostTick(frame);
+    if (nowTs - (g._lastPlayTick || 0) >= 250) { g._lastPlayTick = nowTs; playTick(frame); }
+  };
+
+  /** 전체 일시정지(host:pause) 후 재개 시 — 흐른 시간만큼 마감과 속도 기준 시각을 뒤로 민다 */
+  g.onResume = function (ms) {
+    if (!ms || ms <= 0) return;
+    if (g.status === 'open' && g.endsAt) {
+      g.endsAt += ms; g.acceptUntil += ms; g.askedAt += ms;
+    }
+    if (g.status === 'paused' && g.pausedAt) g.pausedAt += ms;
+  };
 
   g.hostSnapshot = function () {
+    const fs = filterState();
+    const rk = cachedRanking();
     return {
-      id: 'chosung', status: g.status, chosung: g.chosung, hint: g.hint, answers: g.answers,
-      timeLimitMs: g.timeLimitMs, endsAt: g.endsAt, round: g.round, winners: g.winners,
-      wrongFeed: g.wrongFeed.slice(-6), totalCorrect: g.totalCorrect, totalPlayers: connectedCount()
-    };
-  };
-  g.playSnapshot = function () {
-    const revealed = g.status === 'revealed';
-    return {
-      id: 'chosung', status: g.status, chosung: g.chosung, hint: g.hint,
-      timeLimitMs: g.timeLimitMs, endsAt: g.endsAt, round: g.round,
-      winners: g.winners.slice(0, 30).map((w) => ({ nickname: w.nickname, answer: w.answer, rank: w.rank, color: w.color })),
-      answers: revealed ? g.answers : null,
+      id: 'chosung', status: g.status,
+      chosung: g.chosung, hint: g.hint, hintRevealed: g.hintRevealed,
+      answer: g.answer, aliases: g.aliases, answers: g.answers,
+      genre: g.genre, genreName: g.genreName, difficulty: g.difficulty, difficultyName: g.difficultyName, isCustom: g.isCustom,
+      timeLimitMs: g.timeLimitMs, endsAt: g.endsAt, acceptUntil: g.acceptUntil, remainingMs: g.remainingMs,
+      round: g.round, questionsPlayed: g.questionsPlayed, questionNo: g.questionNo, totalQuestions: g.deckTotal,
+      filterGenre: fs.genre, filterGenreName: chosungGenreName(fs.genre),
+      filterDifficulty: fs.difficulty, filterDifficultyName: chosungDiffName(fs.difficulty),
+      filterTotal: fs.total, filterRemaining: fs.remaining,
+      bankTotal: CS_QUESTIONS.length, idx: g.idx,
+      winners: g.winners.slice(0, 100).map((w) => ({
+        id: w.id, nickname: w.nickname, team: w.team, color: w.color, answer: w.answer,
+        rank: w.rank, elapsedMs: w.elapsedMs, points: w.points
+      })),
+      totalWinners: g.winners.length, totalCorrect: g.totalCorrect, wrongCount: g.wrongCount,
+      wrongFeed: g.wrongFeed.slice(-8),
+      ranking: rk.rows.slice(0, 100).map((r) => ({
+        rank: r.rank, id: r.id, nickname: r.nickname, team: r.team, color: r.color, connected: r.connected,
+        score: r.score, correctCount: r.correctCount, totalCorrectMs: r.totalCorrectMs,
+        lastRank: r.lastRank, lastElapsedMs: r.lastElapsedMs, lastPoints: r.lastPoints
+      })),
+      rankingTotal: rk.rows.length,
+      history: g.history.slice(-30), results: g.results,
       totalPlayers: connectedCount()
     };
   };
-  g.meSnapshot = function (clientId) {
-    const mine = clientId ? g.correctMap[clientId] : null;
-    return { meCorrect: !!mine, meRank: mine ? mine.rank : null };
+
+  /** 공통(전원 동일) 관객 스냅샷 — 진행 중에는 정답·별칭·힌트를 절대 포함하지 않는다 */
+  g.playSnapshot = function () {
+    const revealed = g.status === 'revealed';
+    const rk = cachedRanking();
+    const winners = g.winners.slice(0, 30).map((w) => {
+      const o = { nickname: w.nickname, rank: w.rank, color: w.color, elapsedMs: w.elapsedMs, points: w.points };
+      if (revealed) o.answer = w.answer;
+      return o;
+    });
+    const snap = {
+      id: 'chosung', status: g.status, chosung: g.chosung,
+      hint: (g.hintRevealed || revealed) ? g.hint : null,
+      hintRevealed: !!(g.hintRevealed || revealed),
+      hintAvailable: !!g.hint,
+      genre: g.genre, genreName: g.genreName, difficulty: g.difficulty, difficultyName: g.difficultyName, isCustom: g.isCustom,
+      timeLimitMs: g.timeLimitMs, endsAt: g.endsAt,
+      remainingMs: g.status === 'paused' ? g.remainingMs : null,
+      round: g.round, questionsPlayed: g.questionsPlayed,
+      questionNo: g.questionNo, totalQuestions: g.deckTotal,
+      winners, totalWinners: g.totalCorrect, totalCorrect: g.totalCorrect,
+      totalPlayers: connectedCount(),
+      historyCount: g.history.length,
+      top: rk.rows.slice(0, 5).map((r) => ({ rank: r.rank, nickname: r.nickname, color: r.color, score: r.score, correctCount: r.correctCount })),
+      results: g.results ? g.results.slice(0, 10) : null
+    };
+    if (revealed) {
+      snap.answer = g.answer; snap.aliases = g.aliases; snap.answers = g.answers;
+    }
+    return snap;
   };
+
+  g.meSnapshot = function (clientId) {
+    const p = clientId ? participants.get(clientId) : null;
+    const st = clientId ? g.stats[clientId] : null;
+    const mine = clientId ? g.correctMap[clientId] : null;
+    const rank = clientId ? (cachedRanking().map.get(clientId) || null) : null;
+    return {
+      meCorrect: !!mine,
+      meRank: rank,
+      meRoundRank: mine ? mine.rank : null,
+      meRoundElapsedMs: mine ? mine.elapsedMs : null,
+      meRoundPoints: mine ? mine.points : 0,
+      meScore: p ? p.score : null,
+      meCorrectCount: st ? st.correctCount : 0,
+      meTotalCorrectMs: st ? st.totalCorrectMs : 0,
+      meLastRank: st ? (st.lastRank || null) : null,
+      meLastElapsedMs: st && st.lastElapsedMs != null ? st.lastElapsedMs : null,
+      meLastPoints: st ? (st.lastPoints || 0) : 0
+    };
+  };
+
+  prepare();
   return g;
 }
 
@@ -2263,11 +2718,28 @@ function applySettings(patch) {
     settings.oxShuffle = patch.oxShuffle;
     if (settings.game === 'ox') structural = true;
   }
+  // 초성 퀴즈: 장르·난이도·섞기·제한시간은 게임을 리셋하지 않는다 — 누적 점수·기록을 지키고 덱만 새로 만든다
+  let csSettingsChanged = false;
+  if ('csGenre' in patch && ['all', ...CS_GENRE_KEYS].includes(patch.csGenre) && patch.csGenre !== settings.csGenre) {
+    settings.csGenre = patch.csGenre; csSettingsChanged = true;
+  }
+  if ('csDifficulty' in patch && ['all', ...CS_DIFF_KEYS].includes(patch.csDifficulty) && patch.csDifficulty !== settings.csDifficulty) {
+    settings.csDifficulty = patch.csDifficulty; csSettingsChanged = true;
+  }
+  if ('csShuffle' in patch && typeof patch.csShuffle === 'boolean' && patch.csShuffle !== settings.csShuffle) {
+    settings.csShuffle = patch.csShuffle; csSettingsChanged = true;
+  }
+  if ('csTimeSec' in patch) {
+    const sec = clampInt(patch.csTimeSec, CS_MIN_SEC, CS_MAX_SEC);
+    if (sec !== settings.csTimeSec) { settings.csTimeSec = sec; csSettingsChanged = true; }
+  }
 
   if (structural) {
     stopGame();
     phase = 'lobby'; pausedAt = null;
     game = createGame(settings.game);
+  } else if (csSettingsChanged && game && game.id === 'chosung' && game.onSettingsChange) {
+    try { game.onSettingsChange(patch); } catch (e) { console.error('chosung settings error:', e); }
   } else if (game && game.refreshPool && phase === 'lobby' && (game.id === 'lotto' || game.id === 'racing')) {
     game.refreshPool();
   }
@@ -2335,6 +2807,7 @@ hostNsp.on('connection', (socket) => {
 
   socket.on('host:scoreReset', () => {
     for (const p of participants.values()) p.score = 0;
+    if (game && game.onScoreReset) { try { game.onScoreReset(); } catch (e) { /* ignore */ } }
     broadcastAll();
   });
 
