@@ -123,7 +123,10 @@ button:active{transform:scale(.985)}
 });
 app.get('/play', (req, res) => res.sendFile(path.join(__dirname, 'public', 'play.html')));
 app.use(express.static(path.join(__dirname, 'public'), { index: false }));
-app.get('/healthz', (req, res) => res.json({ ok: true, phase, game: settings.game, participants: participants.size, connected: connectedCount(), uptime: Math.round(process.uptime()) }));
+app.get('/healthz', (req, res) => {
+  const sims = countSims();
+  res.json({ ok: true, phase, game: settings.game, participants: participants.size, connected: connectedCount(), sims, real: participants.size - sims, uptime: Math.round(process.uptime()) });
+});
 
 /* ───────────────────────── Constants ───────────────────────── */
 
@@ -235,6 +238,10 @@ let game = null;
 let danmakuItems = [];
 let danmakuSeq = 0;
 const hostSockets = new Set();
+/** 연습 모드(가상 관객) 상태 — isSim 참가자는 /play 소켓 없이 서버가 대신 플레이한다 */
+let simNameSeq = 0;
+let simIdSeq = 0;
+let simTotal = 0;
 
 /* ───────────────────────── Small helpers ───────────────────────── */
 
@@ -374,6 +381,97 @@ function numbersPool(note) {
   return { pool, note };
 }
 
+/* ───────────────────────── Practice mode (simulated audience) ───────────────────────── */
+
+function countSims() {
+  let n = 0;
+  for (const p of participants.values()) if (p.isSim) n++;
+  return n;
+}
+/** 실제로 접속 중인(비-가상) 참가자 수 */
+function realConnectedCount() {
+  let n = 0;
+  for (const p of participants.values()) if (!p.isSim && p.connected) n++;
+  return n;
+}
+function isSimId(id) {
+  const p = participants.get(id);
+  return !!(p && p.isSim);
+}
+/** 가상 관객의 개인별 탭/호출 속도 — id 해시로 자연스럽게 편차를 준다 */
+function simRateFor(p, min, max) { return min + (max - min) * idFrac(p.id); }
+/** 팀 모드에서 팀별 가상 관객 합산 속도 (cap 으로 상한) */
+function computeSimTeamRates(min, max, cap) {
+  const rates = {};
+  for (const p of participants.values()) {
+    if (!p.isSim || p.team == null) continue;
+    rates[p.team] = (rates[p.team] || 0) + simRateFor(p, min, max);
+  }
+  if (cap) for (const k of Object.keys(rates)) { if (rates[k] > cap) rates[k] = cap; }
+  return rates;
+}
+function simTeamMembers() {
+  const map = {};
+  for (const p of participants.values()) {
+    if (!p.isSim || p.team == null) continue;
+    (map[p.team] || (map[p.team] = [])).push(p);
+  }
+  return map;
+}
+
+/** /host 전용 — 가상 관객 추가 (전체 참가자 1,000명 상한) */
+function addSimParticipants(requested) {
+  const want = Math.max(0, Math.min(1000, Math.floor(Number(requested) || 0)));
+  if (want <= 0) { toastHost('추가할 가상 관객 수가 올바르지 않습니다.', 'warn'); return 0; }
+  const room = Math.max(0, 1000 - participants.size);
+  const add = Math.min(want, room);
+  if (add <= 0) { toastHost('전체 참가자 상한(1,000명)에 도달해 가상 관객을 더 추가할 수 없습니다.', 'warn'); return 0; }
+  const added = [];
+  const base = Date.now();
+  for (let i = 0; i < add; i++) {
+    simIdSeq++;
+    const id = 'sim-' + simIdSeq + '-' + crypto.randomBytes(3).toString('hex');
+    simNameSeq++;
+    const nickname = uniqueNickname('가상' + String(simNameSeq).padStart(3, '0'), id);
+    const p = {
+      id, nickname, team: null, score: 0,
+      color: PALETTE[participants.size % PALETTE.length],
+      socketId: null, connected: true, joinedAt: base + i, disconnectedAt: null, _ghostTimer: null,
+      isSim: true
+    };
+    if (settings.teamMode) p.team = pickTeam();
+    participants.set(id, p);
+    added.push(p);
+  }
+  simTotal = countSims();
+  if (add < want) toastHost('전체 참가자 상한(1,000명)에 맞춰 ' + add + '명만 추가했습니다.', 'warn');
+  if (game) {
+    if (game.simOnAdd) { try { game.simOnAdd(added); } catch (e) { console.error('sim add error:', e); } }
+    if (game.refreshPool && phase === 'lobby') { try { game.refreshPool(); } catch (e) { /* ignore */ } }
+  }
+  broadcastAll();
+  return add;
+}
+
+/** /host 전용 — 가상 관객만 즉시 제거 (실제 접속 관객은 유지) */
+function clearSimParticipants() {
+  const sims = [...participants.values()].filter((p) => p.isSim);
+  if (!sims.length) { toastHost('비울 가상 관객이 없습니다.', 'info'); return 0; }
+  const ids = new Set(sims.map((p) => p.id));
+  const nicks = new Set(sims.map((p) => p.nickname));
+  for (const p of sims) {
+    if (p._ghostTimer) { clearTimeout(p._ghostTimer); p._ghostTimer = null; }
+    participants.delete(p.id);
+  }
+  simNameSeq = 0;
+  simTotal = 0;
+  let resetNeeded = false;
+  if (game && game.simPurge) { try { resetNeeded = !!game.simPurge(ids, nicks); } catch (e) { console.error('sim clear error:', e); } }
+  if (resetNeeded) { resetGame(); return sims.length; }
+  broadcastAll();
+  return sims.length;
+}
+
 /* ───────────────────────── Timers (pause-aware) ───────────────────────── */
 
 function gLater(ms, fn) {
@@ -424,10 +522,11 @@ function hostState() {
     paused: phase === 'paused',
     settings: { ...settings },
     games: GAMES,
+    counts: { real: realConnectedCount(), sim: countSims(), total: participants.size },
     participants: sorted.map((p) => ({
-      id: p.id, nickname: p.nickname, team: p.team, score: p.score, color: p.color, connected: p.connected
+      id: p.id, nickname: p.nickname, team: p.team, score: p.score, color: p.color, connected: p.connected, isSim: !!p.isSim
     })),
-    scores: sorted.slice(0, 100).map((p) => ({ id: p.id, nickname: p.nickname, score: p.score, team: p.team, color: p.color, connected: p.connected })),
+    scores: sorted.slice(0, 100).map((p) => ({ id: p.id, nickname: p.nickname, score: p.score, team: p.team, color: p.color, connected: p.connected, isSim: !!p.isSim })),
     teamScores: settings.teamMode ? teamScores() : [],
     danmaku: { enabled: settings.danmaku, items: danmakuItems.slice(-40) },
     hostCount: hostSockets.size,
@@ -570,7 +669,7 @@ function rateOk(socket, key, max, windowMs) {
 function createRowing() {
   const g = {
     id: 'rowing', timers: [], status: 'ready', countdown: 0, elapsed: 0, zoom: false,
-    racers: [], results: null, maxV: 3.5, tapPower: 0.34, botRate: [9, 12], botAcc: {},
+    racers: [], results: null, maxV: 3.5, tapPower: 0.34, botRate: [9, 12], botAcc: {}, _simAcc: {},
     _racerMap: new Map(), _resultMap: new Map(), _rankMap: new Map(), _top: [], _rankedIds: [],
     _lastHostFull: 0, _lastPlayTick: 0, _lastMeTick: 0, _lastStandings: 0
   };
@@ -585,7 +684,7 @@ function createRowing() {
     g._resultMap = new Map(); g._rankMap = new Map(); g._top = [];
     g._rankedIds = g.racers.map((r) => r.id);
     g._lastHostFull = 0; g._lastPlayTick = 0; g._lastMeTick = 0; g._lastStandings = 0;
-    g.botAcc = {};
+    g.botAcc = {}; g._simAcc = {};
     g.countdown = 3.2; g.elapsed = 0; g.zoom = false; g.results = null; g.status = 'countdown';
     return true;
   };
@@ -663,6 +762,7 @@ function createRowing() {
     if (g.status !== 'racing') return;
     g.elapsed += dt * 1000;
     let finished = 0;
+    const teamRates = simTotal > 0 && settings.teamMode ? computeSimTeamRates(6.0, 9.0, 10.2) : null;
     for (const r of g.racers) {
       if (r.finishTime != null) { finished++; continue; }
       if (r.isBot) {
@@ -671,6 +771,17 @@ function createRowing() {
         let whole = Math.floor(acc);
         g.botAcc[r.id] = acc - whole;
         while (whole-- > 0) applyTap(r);
+      } else if (simTotal > 0) {
+        // 연습 모드: 가상 관객이 자기 배(또는 소속 팀 배)를 자동으로 젓는다 — 중복 봇을 만들지 않고 같은 racer 를 구동
+        let rate = 0;
+        if (teamRates) rate = teamRates[r.team] || 0;
+        else { const sp = participants.get(r.id); if (sp && sp.isSim) rate = simRateFor(sp, 6.0, 9.0); }
+        if (rate > 0) {
+          let acc = (g._simAcc[r.id] || 0) + rate * dt;
+          let whole = Math.floor(acc);
+          g._simAcc[r.id] = acc - whole;
+          while (whole-- > 0) applyTap(r);
+        }
       }
       r.v *= Math.exp(-dt / 0.9);
       r.progress += r.v * dt;
@@ -700,7 +811,7 @@ function createRowing() {
       r.rank = i + 1;
       if (r.finishTime != null) awardEntity(r, i < pts.length ? pts[i] : 2);
       return {
-        rank: i + 1, id: r.id, name: r.name, color: r.color, isTeam: r.isTeam, isBot: r.isBot,
+        rank: i + 1, id: r.id, name: r.name, color: r.color, isTeam: r.isTeam, isBot: r.isBot, isSim: isSimId(r.id),
         finishTime: r.finishTime == null ? null : Math.round(r.finishTime),
         progress: Math.round(r.progress * 10) / 10, taps: r.taps
       };
@@ -762,6 +873,33 @@ function createRowing() {
       myRacer: r ? { p: round2(r.progress), v: round2(r.v), ft: r.finishTime == null ? null : Math.round(r.finishTime), taps: r.taps, rank: g._rankMap.get(r.id) || null } : null,
       myResult: rid ? (g._resultMap.get(rid) || null) : null
     };
+  };
+
+  /** 연습 모드: 가상 관객 비우기 — 가상 배와 결과를 제거하고, 남은 배가 없으면 게임을 로비로 되돌린다 */
+  g.simPurge = function (simIds) {
+    let resetNeeded = false;
+    g._simAcc = {};
+    if (Array.isArray(g.racers) && g.racers.length) {
+      const before = g.racers.length;
+      g.racers = g.racers.filter((r) => !simIds.has(r.id));
+      if (g.racers.length !== before) {
+        g._racerMap = new Map(g.racers.map((r) => [r.id, r]));
+        g._rankedIds = g._rankedIds.filter((id) => g._racerMap.has(id));
+        if (g.racers.length === 0) {
+          if (g.status === 'countdown' || g.status === 'racing') resetNeeded = true;
+        } else {
+          refreshStandings();
+        }
+      }
+    }
+    if (Array.isArray(g.results)) {
+      const filtered = g.results.filter((r) => !simIds.has(r.id)).map((r, i) => ({ ...r, rank: i + 1 }));
+      if (filtered.length === 0) resetNeeded = true;
+      g.results = filtered;
+      g._resultMap = new Map(filtered.map((r) => [r.id, r]));
+      refreshStandings();
+    }
+    return resetNeeded;
   };
   return g;
 }
@@ -845,6 +983,18 @@ function createLotto() {
       remaining: g.remaining.length, poolSize: g.pool.length, drawCount: settings.drawCount
     };
   };
+
+  /** 연습 모드: 가상 관객 비우기 — 추첨 풀·남은 후보·뽑힌 공에서 가상 관객 제거 */
+  g.simPurge = function (simIds, simNicks) {
+    const drop = (label) => !!(simNicks && simNicks.has(label));
+    if (g.status === 'ready') { g.refreshPool(); return false; }
+    g.pool = (g.pool || []).filter((e) => !drop(e.label));
+    g.remaining = (g.remaining || []).filter((e) => !drop(e.label));
+    g.drawn = (g.drawn || []).filter((e) => !drop(e.label)).map((e, i) => ({ ...e, order: i + 1 }));
+    g.seq = g.drawn.length;
+    g.lastDrawn = g.drawn.length ? g.drawn[g.drawn.length - 1] : null;
+    return false;
+  };
   return g;
 }
 
@@ -916,15 +1066,17 @@ function createOx() {
     id: 'ox', timers: [], status: 'ready',
     list: [], idx: -1, round: 0, questionNo: 0,
     question: '', answer: '', explain: '', difficulty: '', category: '', categoryName: '',
-    points: 0, isCustom: false, timeLimitMs: OX_TIME_MS, endsAt: null, acceptUntil: null,
+    points: 0, isCustom: false, timeLimitMs: OX_TIME_MS, endsAt: null, acceptUntil: null, openedAt: null,
     responses: {}, tally: null, correctCount: 0,
-    history: [], results: null, tickAcc: 0, _lastPlayTick: 0
+    history: [], results: null, tickAcc: 0, _lastPlayTick: 0,
+    _simPlan: [], _simPtr: 0
   };
 
   function resetCurrentFields() {
     g.question = ''; g.answer = ''; g.explain = ''; g.difficulty = ''; g.category = ''; g.categoryName = '';
-    g.points = 0; g.isCustom = false; g.timeLimitMs = OX_TIME_MS; g.endsAt = null; g.acceptUntil = null;
+    g.points = 0; g.isCustom = false; g.timeLimitMs = OX_TIME_MS; g.endsAt = null; g.acceptUntil = null; g.openedAt = null;
     g.responses = {}; g.tally = null; g.correctCount = 0; g.questionNo = 0;
+    g._simPlan = []; g._simPtr = 0;
   }
 
   function prepare() {
@@ -955,18 +1107,63 @@ function createOx() {
     g.responses = {}; g.tally = null; g.correctCount = 0; g.endsAt = null; g.acceptUntil = null;
   }
 
+  /** 연습 모드: 가상 관객 응답 지연 계산 (기본 10초 → 0.5~9.2초, 짧은 제한시간은 비율로 축소) */
+  function simDelayInWindow(limitMs, minS, maxS, marginMs, frac) {
+    const limS = Math.max(0.5, limitMs / 1000);
+    let startS = Math.min(minS, Math.max(0.1, limS * 0.2));
+    let endS = Math.min(maxS, Math.max(startS + 0.25, limS - (marginMs || 500) / 1000));
+    if (endS <= startS) { startS = 0.15; endS = Math.max(0.3, limS * 0.8); }
+    return Math.max(120, Math.round((startS + (endS - startS) * frac) * 1000));
+  }
+  function simList() {
+    const out = [];
+    for (const p of participants.values()) if (p.isSim) out.push(p);
+    return out;
+  }
+  function buildSimPlan(list, fromMs, limitMs) {
+    const plan = [];
+    for (const p of list) {
+      const delayMs = Math.max(fromMs, simDelayInWindow(limitMs, 0.5, 9.2, 500, Math.random()));
+      if (delayMs >= limitMs - 80) continue;
+      const correct = crypto.randomInt(100) < 70;
+      plan.push({ id: p.id, delayMs, choice: correct ? g.answer : (g.answer === 'O' ? 'X' : 'O') });
+    }
+    plan.sort((a, b) => a.delayMs - b.delayMs);
+    return plan;
+  }
+  function applyAnswer(p, ch) {
+    if (!p || !ch || g.responses[p.id]) return false;
+    g.responses[p.id] = ch;
+    return true;
+  }
+  function processSimPlan() {
+    if (!g._simPlan.length || g._simPtr >= g._simPlan.length) return;
+    const elapsed = Date.now() - (g.openedAt || Date.now());
+    let changed = false;
+    while (g._simPtr < g._simPlan.length && g._simPlan[g._simPtr].delayMs <= elapsed) {
+      const it = g._simPlan[g._simPtr++];
+      const p = participants.get(it.id);
+      if (!p || !p.isSim) continue;
+      if (g.acceptUntil && Date.now() >= g.acceptUntil) continue;
+      if (applyAnswer(p, it.choice)) changed = true;
+    }
+    if (changed) broadcastHostThrottled(100);
+  }
+
   function openQuestion(secOverride) {
     clearGameTimers(g);
     let sec = Number(secOverride);
     if (!isFinite(sec) || sec <= 0) sec = OX_TIME_MS / 1000;
     sec = Math.max(3, Math.min(120, sec));
     g.timeLimitMs = Math.round(sec * 1000);
-    g.endsAt = Date.now() + g.timeLimitMs;
+    g.openedAt = Date.now();
+    g.endsAt = g.openedAt + g.timeLimitMs;
     // C4: 표시 마감은 endsAt 그대로, 서버 수용과 공개는 +500ms 그레이스 윈도우
     g.acceptUntil = g.endsAt + OX_GRACE_MS;
     g.responses = {}; g.tally = null; g.correctCount = 0; g.tickAcc = 0; g._lastPlayTick = 0;
     g.round++;
     g.status = 'open';
+    g._simPlan = buildSimPlan(simList(), 0, g.timeLimitMs); g._simPtr = 0;
     if (phase === 'finished' || phase === 'lobby') { phase = 'playing'; pausedAt = null; }
     gLater(g.timeLimitMs + OX_GRACE_MS, () => { if (g.status === 'open') revealOx(true); });
     emitEvent('ox:ask', {
@@ -1004,7 +1201,7 @@ function createOx() {
     clearGameTimers(g);
     g.status = 'finished'; g.endsAt = null; g.acceptUntil = null; phase = 'finished'; pausedAt = null;
     g.results = sortedParticipants().map((p, i) => ({
-      rank: i + 1, id: p.id, nickname: p.nickname, team: p.team, color: p.color, score: p.score
+      rank: i + 1, id: p.id, nickname: p.nickname, team: p.team, color: p.color, score: p.score, isSim: !!p.isSim
     }));
     emitEvent('ox:finish', { results: g.results.slice(0, 10), totalQuestions: g.history.length });
     broadcastAll();
@@ -1059,14 +1256,14 @@ function createOx() {
     // C4: endsAt + 그레이스 윈도우(acceptUntil)까지 수용
     if (g.acceptUntil && Date.now() >= g.acceptUntil) return;
     const ch = payload && payload.choice === 'O' ? 'O' : (payload && payload.choice === 'X' ? 'X' : null);
-    if (!ch || g.responses[p.id]) return;
-    g.responses[p.id] = ch;
+    if (!ch || !applyAnswer(p, ch)) return;
     // 응답 1건마다 전원 emitTick 하지 않는다 — 호스트 집계만 스로틀 갱신, 관객은 4Hz 경량 tick
     broadcastHostThrottled(100);
   };
 
   g.tick = function (dt) {
     if (g.status !== 'open') return;
+    processSimPlan();
     g.tickAcc += dt * 1000;
     if (g.tickAcc < 100) return;
     g.tickAcc = 0;
@@ -1084,6 +1281,38 @@ function createOx() {
   g.onResume = function (ms) {
     if (g.status === 'open' && g.endsAt) g.endsAt += ms;
     if (g.status === 'open' && g.acceptUntil) g.acceptUntil += ms;
+    if (g.status === 'open' && g.openedAt) g.openedAt += ms;
+  };
+
+  /** 연습 모드: 진행 중 문제에 합류한 가상 관객은 남은 시간 안에서 제출 시각을 잡는다 */
+  g.simOnAdd = function (newSims) {
+    if (g.status !== 'open' || phase !== 'playing' || !newSims || !newSims.length) return;
+    const elapsed = Date.now() - (g.openedAt || Date.now());
+    for (const p of newSims) {
+      const delayMs = Math.max(elapsed + 150, simDelayInWindow(g.timeLimitMs, 0.5, 9.2, 500, 0.25 + Math.random() * 0.75));
+      if (delayMs >= g.timeLimitMs - 60) continue;
+      const correct = crypto.randomInt(100) < 70;
+      g._simPlan.push({ id: p.id, delayMs, choice: correct ? g.answer : (g.answer === 'O' ? 'X' : 'O') });
+    }
+    g._simPlan.sort((a, b) => a.delayMs - b.delayMs);
+    g._simPtr = 0;
+  };
+
+  /** 가상 관객 비우기 — 진행 중 응답·결과에서 즉시 제거 */
+  g.simPurge = function (simIds) {
+    for (const id of simIds) { if (g.responses[id]) delete g.responses[id]; }
+    g._simPlan = (g._simPlan || []).filter((it) => !simIds.has(it.id));
+    g._simPtr = 0;
+    if (g.status === 'revealed' && g.answer) {
+      let O = 0, X = 0, correct = 0;
+      for (const ch of Object.values(g.responses)) { if (ch === 'O') O++; else if (ch === 'X') X++; if (ch === g.answer) correct++; }
+      g.tally = { O, X }; g.correctCount = correct;
+    }
+    if (Array.isArray(g.results)) {
+      const filtered = g.results.filter((r) => !simIds.has(r.id)).map((r, i) => ({ ...r, rank: i + 1 }));
+      g.results = filtered.length ? filtered : null;
+    }
+    return false;
   };
 
   g.hostSnapshot = function () {
@@ -1179,10 +1408,11 @@ function createChosung() {
     askedIds: new Set(), history: [], results: null,
     timeLimitMs: CS_TIME_MS, endsAt: null, acceptUntil: null, askedAt: 0,
     remainingMs: 0, pausedAt: null,
-    winners: [], correctMap: {}, totalCorrect: 0, wrongFeed: [], wrongCount: 0,
+    winners: [], correctMap: {}, totalCorrect: 0, wrongFeed: [], wrongCount: 0, wrongBy: {},
     stats: {},            // clientId -> { score, correctCount, totalCorrectMs, lastRank, lastElapsedMs, lastPoints, lastRound }
     _lastWrongHost: 0, _lastTick: 0, _lastPlayTick: 0, _scoreSeq: 0,
-    _rankCache: null, _rankMap: null, _rankAt: 0, _meRefresh: null
+    _rankCache: null, _rankMap: null, _rankAt: 0, _meRefresh: null,
+    _simPlan: [], _simPtr: 0
   };
   let meRefreshTimer = null;
   function clearMeRefreshTimer() {
@@ -1228,7 +1458,8 @@ function createChosung() {
     g.chosung = ''; g.answer = ''; g.aliases = []; g.answers = []; g.hint = ''; g.hintRevealed = false;
     g.timeLimitMs = csTimeLimitMs(); g.endsAt = null; g.acceptUntil = null; g.askedAt = 0;
     g.remainingMs = 0; g.pausedAt = null;
-    g.winners = []; g.correctMap = {}; g.totalCorrect = 0; g.wrongFeed = []; g.wrongCount = 0;
+    g.winners = []; g.correctMap = {}; g.totalCorrect = 0; g.wrongFeed = []; g.wrongCount = 0; g.wrongBy = {};
+    g._simPlan = []; g._simPtr = 0;
   }
 
   function prepare() {
@@ -1265,6 +1496,47 @@ function createChosung() {
     g.timeLimitMs = csTimeLimitMs();
   }
 
+  /* ── 연습 모드: 가상 관객 제출 계획 (서버가 정답을 알고 있지만 /play 로는 절대 내보내지 않는다) ── */
+  function simList() {
+    const out = [];
+    for (const p of participants.values()) if (p.isSim) out.push(p);
+    return out;
+  }
+  function wrongGuessFor(answer) {
+    const base = String(answer || '정답');
+    const nb = CS_BANK.normalizeAnswer(base);
+    const cands = [base.slice(0, Math.max(1, base.length - 1)), base + '요', '아무거나', '정답', '모르겠어요', '패스']; 
+    for (const c of cands) {
+      const nc = CS_BANK.normalizeAnswer(c);
+      if (nc && nc !== nb) return String(c).slice(0, 40);
+    }
+    return '오답';
+  }
+  function simDelayWindow(limS, minS, maxS, frac) {
+    let startS = Math.min(minS, Math.max(0.2, limS * 0.25));
+    let endS = Math.min(maxS, Math.max(startS + 0.3, limS - 0.5));
+    if (endS <= startS) { startS = 0.2; endS = Math.max(0.4, limS * 0.8); }
+    return Math.max(150, Math.round((startS + (endS - startS) * frac) * 1000));
+  }
+  function buildSimPlan(list, minDelayMs) {
+    const plan = [];
+    const limS = g.timeLimitMs / 1000;
+    for (const p of list) {
+      const roll = crypto.randomInt(100);
+      if (roll >= 62) continue; // 약 38%는 미제출
+      const kind = roll < 32 ? 'correct' : 'wrong'; // 정답 ~32% · 오답 ~30%
+      const frac = Math.random();
+      let delayMs;
+      if (kind === 'correct') delayMs = simDelayWindow(limS, 0.9, Math.min(7.5, Math.max(2.0, limS - 0.6)), frac);
+      else delayMs = simDelayWindow(limS, 1.4, Math.min(8.8, Math.max(2.2, limS - 0.5)), frac);
+      if (minDelayMs && delayMs < minDelayMs) delayMs = minDelayMs + Math.round(Math.random() * 1200);
+      if (delayMs >= g.timeLimitMs - 100) continue;
+      plan.push({ id: p.id, delayMs, text: kind === 'correct' ? g.answer : wrongGuessFor(g.answer) });
+    }
+    plan.sort((a, b) => a.delayMs - b.delayMs);
+    return plan;
+  }
+
   function openQuestion(secOverride) {
     clearGameTimers(g);
     let sec = Number(secOverride);
@@ -1275,10 +1547,11 @@ function createChosung() {
     g.endsAt = g.askedAt + g.timeLimitMs;
     g.acceptUntil = g.endsAt + CS_GRACE_MS;
     g.remainingMs = 0; g.pausedAt = null;
-    g.winners = []; g.correctMap = {}; g.totalCorrect = 0; g.wrongFeed = []; g.wrongCount = 0;
+    g.winners = []; g.correctMap = {}; g.totalCorrect = 0; g.wrongFeed = []; g.wrongCount = 0; g.wrongBy = {};
     g._lastTick = 0; g._lastPlayTick = 0;
     g.round++; g.questionsPlayed = g.round;
     g.status = 'open';
+    g._simPlan = buildSimPlan(simList(), 0); g._simPtr = 0;
     if (phase === 'finished' || phase === 'lobby') { phase = 'playing'; pausedAt = null; }
     gLater(g.timeLimitMs + CS_GRACE_MS, () => { if (g.status === 'open') closeChosung(true); });
     emitEvent('chosung:ask', {
@@ -1336,7 +1609,7 @@ function createChosung() {
     invalidateRanking();
     const winnersFull = g.winners.map((w) => ({
       id: w.id, nickname: w.nickname, team: w.team, color: w.color, answer: w.answer,
-      rank: w.rank, elapsedMs: w.elapsedMs, points: w.points
+      rank: w.rank, elapsedMs: w.elapsedMs, points: w.points, isSim: !!w.isSim
     }));
     const rec = {
       round: g.round, questionNo: g.questionNo, totalQuestions: g.deckTotal, isCustom: g.isCustom,
@@ -1361,7 +1634,7 @@ function createChosung() {
     phase = 'finished'; pausedAt = null;
     invalidateRanking();
     g.results = cachedRanking().rows.map((r) => ({
-      rank: r.rank, id: r.id, nickname: r.nickname, team: r.team, color: r.color,
+      rank: r.rank, id: r.id, nickname: r.nickname, team: r.team, color: r.color, isSim: !!r.isSim,
       score: r.score, correctCount: r.correctCount, totalCorrectMs: r.totalCorrectMs
     }));
     emitEvent('chosung:finish', { results: g.results.slice(0, 10), totalQuestions: g.questionsPlayed }, true,
@@ -1375,7 +1648,7 @@ function createChosung() {
     for (const p of participants.values()) {
       const st = g.stats[p.id] || null;
       rows.push({
-        id: p.id, nickname: p.nickname, team: p.team, color: p.color, connected: p.connected,
+        id: p.id, nickname: p.nickname, team: p.team, color: p.color, connected: p.connected, isSim: !!p.isSim,
         score: p.score, correctCount: st ? st.correctCount : 0, totalCorrectMs: st ? st.totalCorrectMs : 0,
         lastRank: st ? st.lastRank : 0, lastElapsedMs: st ? st.lastElapsedMs : null, lastPoints: st ? st.lastPoints : 0,
         joinedAt: p.joinedAt
@@ -1535,6 +1808,56 @@ function createChosung() {
     invalidateRanking();
   };
 
+  /** 정답/오답 처리 공통 로직 — 실제 관객(playAction)과 가상 관객(processSimPlan) 모두 이 함수를 탄다 */
+  function applyChosungText(p, text) {
+    if (!p || !text || g.correctMap[p.id]) return;
+    const nowTs = Date.now();
+    const nt = CS_BANK.normalizeAnswer(text);
+    const ok = nt.length > 0 && g.answers.some((a) => CS_BANK.normalizeAnswer(a) === nt);
+    if (ok) {
+      const rank = g.winners.length + 1;
+      const points = CS_BANK.rankPoints(rank);
+      const elapsedMs = Math.max(0, nowTs - g.askedAt);
+      const w = { id: p.id, nickname: p.nickname, team: p.team, color: p.color, answer: text, rank, elapsedMs, points, round: g.round, isSim: !!p.isSim };
+      g.winners.push(w); g.correctMap[p.id] = w; g.totalCorrect++;
+      const st = g.stats[p.id] || (g.stats[p.id] = { score: 0, correctCount: 0, totalCorrectMs: 0, lastRank: 0, lastElapsedMs: null, lastPoints: 0, lastRound: 0 });
+      st.score += points; st.correctCount += 1; st.totalCorrectMs += elapsedMs;
+      st.lastRank = rank; st.lastElapsedMs = elapsedMs; st.lastPoints = points; st.lastRound = g.round;
+      addScore(p.id, points);
+      g._scoreSeq++;
+      // C5: 정답 이벤트는 호스트(피드)와 정답자 본인에게만 — 1,000명 전원 브로드캐스트 없음
+      emitEvent('chosung:correct', w, false);
+      emitEventToPlayer(p.id, 'chosung:correct', w);
+      if (playerSocket(p.id)) { pushMeToPlayer(p); scheduleMeRefresh(p); }
+      broadcastHostThrottled(250);
+    } else {
+      g.wrongCount++;
+      g.wrongBy[p.id] = (g.wrongBy[p.id] || 0) + 1;
+      g.wrongFeed.push({ id: p.id, nickname: p.nickname, text });
+      if (g.wrongFeed.length > 40) g.wrongFeed.shift();
+      const wrongData = { id: p.id, nickname: p.nickname, text, total: g.wrongCount };
+      // 호스트 피드 스로틀(120ms) + 오답자 본인에게만 개인 피드백
+      if (nowTs - (g._lastWrongHost || 0) >= 120) { g._lastWrongHost = nowTs; emitEvent('chosung:wrong', wrongData, false); }
+      emitEventToPlayer(p.id, 'chosung:wrong', wrongData);
+    }
+  }
+
+  /** 연습 모드: 틱마다 제출 시각이 된 가상 관객을 처리 — 일시정지(status paused·전역 정지) 중에는 tick 자체가 멈춘다 */
+  function processSimPlan() {
+    if (!g._simPlan.length || g._simPtr >= g._simPlan.length) return;
+    if (g.status !== 'open' || !g.askedAt) return;
+    const elapsed = Date.now() - g.askedAt;
+    while (g._simPtr < g._simPlan.length && g._simPlan[g._simPtr].delayMs <= elapsed) {
+      const it = g._simPlan[g._simPtr++];
+      if (it.done) continue;
+      it.done = true;
+      const p = participants.get(it.id);
+      if (!p || !p.isSim) continue;
+      if (g.acceptUntil && Date.now() > g.acceptUntil) continue;
+      applyChosungText(p, it.text);
+    }
+  }
+
   g.playAction = function (type, payload, p, socket) {
     if (type !== 'chosung:submit' || !p) return;
     if (g.status === 'paused') {
@@ -1554,37 +1877,12 @@ function createChosung() {
     if (!rateOk(socket, 'chosung', 3, 1000)) return;
     const text = String((payload && payload.text) || '').trim().slice(0, 40);
     if (!text) return;
-    const nt = CS_BANK.normalizeAnswer(text);
-    const ok = nt.length > 0 && g.answers.some((a) => CS_BANK.normalizeAnswer(a) === nt);
-    if (ok) {
-      const rank = g.winners.length + 1;
-      const points = CS_BANK.rankPoints(rank);
-      const elapsedMs = Math.max(0, nowTs - g.askedAt);
-      const w = { id: p.id, nickname: p.nickname, team: p.team, color: p.color, answer: text, rank, elapsedMs, points, round: g.round };
-      g.winners.push(w); g.correctMap[p.id] = w; g.totalCorrect++;
-      const st = g.stats[p.id] || (g.stats[p.id] = { score: 0, correctCount: 0, totalCorrectMs: 0, lastRank: 0, lastElapsedMs: null, lastPoints: 0, lastRound: 0 });
-      st.score += points; st.correctCount += 1; st.totalCorrectMs += elapsedMs;
-      st.lastRank = rank; st.lastElapsedMs = elapsedMs; st.lastPoints = points; st.lastRound = g.round;
-      addScore(p.id, points);
-      g._scoreSeq++;
-      // C5: 정답 이벤트는 호스트(피드)와 정답자 본인에게만 — 1,000명 전원 브로드캐스트 없음
-      emitEvent('chosung:correct', w, false);
-      emitEventToPlayer(p.id, 'chosung:correct', w);
-      pushMeToPlayer(p);
-      scheduleMeRefresh(p);
-      broadcastHostThrottled(250);
-    } else {
-      g.wrongCount++;
-      g.wrongFeed.push({ nickname: p.nickname, text });
-      if (g.wrongFeed.length > 40) g.wrongFeed.shift();
-      const wrongData = { id: p.id, nickname: p.nickname, text, total: g.wrongCount };
-      // 호스트 피드 스로틀(120ms) + 오답자 본인에게만 개인 피드백
-      if (nowTs - (g._lastWrongHost || 0) >= 120) { g._lastWrongHost = nowTs; emitEvent('chosung:wrong', wrongData, false); }
-      emitEventToPlayer(p.id, 'chosung:wrong', wrongData);
-    }
+    applyChosungText(p, text);
   };
 
   g.tick = function () {
+    if (g.status !== 'open') return;
+    processSimPlan();
     if (g.status !== 'open') return;
     const nowTs = Date.now();
     if (nowTs - (g._lastTick || 0) < 100) return;
@@ -1606,6 +1904,38 @@ function createChosung() {
     if (g.status === 'paused' && g.pausedAt) g.pausedAt += ms;
   };
 
+  /** 연습 모드: 진행 중 문제에 합류한 가상 관객은 남은 시간 안에서 제출 시각을 잡는다 */
+  g.simOnAdd = function (newSims) {
+    if (g.status !== 'open' || phase !== 'playing' || !newSims || !newSims.length) return;
+    const elapsed = Date.now() - (g.askedAt || Date.now());
+    const extra = buildSimPlan(newSims, elapsed + 250);
+    g._simPlan = g._simPlan.concat(extra).sort((a, b) => a.delayMs - b.delayMs);
+    g._simPtr = 0;
+  };
+
+  /** 가상 관객 비우기 — 진행 중 정답·응답·순위·기록에서 즉시 제거 */
+  g.simPurge = function (simIds) {
+    g._simPlan = (g._simPlan || []).filter((it) => !simIds.has(it.id));
+    g._simPtr = 0;
+    g.winners = (g.winners || []).filter((w) => !simIds.has(w.id));
+    for (const id of simIds) { delete g.correctMap[id]; delete g.stats[id]; }
+    g.totalCorrect = g.winners.length;
+    for (const id of simIds) { if (g.wrongBy && g.wrongBy[id]) { g.wrongCount = Math.max(0, g.wrongCount - g.wrongBy[id]); delete g.wrongBy[id]; } }
+    g.wrongFeed = (g.wrongFeed || []).filter((w) => !simIds.has(w.id));
+    for (const rec of g.history || []) {
+      if (Array.isArray(rec.winners)) {
+        rec.winners = rec.winners.filter((w) => !simIds.has(w.id));
+        rec.totalCorrect = rec.winners.length;
+      }
+    }
+    if (Array.isArray(g.results)) {
+      const filtered = g.results.filter((r) => !simIds.has(r.id)).map((r, i) => ({ ...r, rank: i + 1 }));
+      g.results = filtered.length ? filtered : null;
+    }
+    invalidateRanking();
+    return false;
+  };
+
   g.hostSnapshot = function () {
     const fs = filterState();
     const rk = cachedRanking();
@@ -1622,12 +1952,12 @@ function createChosung() {
       bankTotal: CS_QUESTIONS.length, idx: g.idx,
       winners: g.winners.slice(0, 100).map((w) => ({
         id: w.id, nickname: w.nickname, team: w.team, color: w.color, answer: w.answer,
-        rank: w.rank, elapsedMs: w.elapsedMs, points: w.points
+        rank: w.rank, elapsedMs: w.elapsedMs, points: w.points, isSim: !!w.isSim
       })),
       totalWinners: g.winners.length, totalCorrect: g.totalCorrect, wrongCount: g.wrongCount,
       wrongFeed: g.wrongFeed.slice(-8),
       ranking: rk.rows.slice(0, 100).map((r) => ({
-        rank: r.rank, id: r.id, nickname: r.nickname, team: r.team, color: r.color, connected: r.connected,
+        rank: r.rank, id: r.id, nickname: r.nickname, team: r.team, color: r.color, connected: r.connected, isSim: !!r.isSim,
         score: r.score, correctCount: r.correctCount, totalCorrectMs: r.totalCorrectMs,
         lastRank: r.lastRank, lastElapsedMs: r.lastElapsedMs, lastPoints: r.lastPoints
       })),
@@ -1695,12 +2025,12 @@ function createChosung() {
 /* ─────────── 5. 🎈 풍선 터뜨리기 ─────────── */
 
 function createBalloon() {
-  const g = { id: 'balloon', timers: [], status: 'ready', total: 0, popped: 0, byId: {}, names: {}, points: 10, results: null, _resultMap: new Map(), _lastTick: 0 };
+  const g = { id: 'balloon', timers: [], status: 'ready', total: 0, popped: 0, byId: {}, names: {}, points: 10, results: null, _resultMap: new Map(), _lastTick: 0, _simAcc: {}, _simBudget: 0 };
 
   g.start = function () {
     const D = DIFF[settings.difficulty];
     g.total = Math.max(10, Math.min(200, settings.participantCount * 2));
-    g.popped = 0; g.byId = {}; g.names = {}; g.points = D.balloonPoints; g.results = null; g._resultMap = new Map(); g._lastTick = 0;
+    g.popped = 0; g.byId = {}; g.names = {}; g.points = D.balloonPoints; g.results = null; g._resultMap = new Map(); g._lastTick = 0; g._simAcc = {}; g._simBudget = 0;
     g.status = 'playing';
     return true;
   };
@@ -1710,9 +2040,7 @@ function createBalloon() {
       .sort((a, b) => b.count - a.count).slice(0, 5);
   }
 
-  g.playAction = function (type, payload, p, socket) {
-    if (type !== 'balloon:pop' || g.status !== 'playing' || phase !== 'playing') return;
-    if (!rateOk(socket, 'balloon', 10, 1000)) return;
+  function applyBalloonPop(p, socket) {
     g.popped++; g.byId[p.id] = (g.byId[p.id] || 0) + 1; g.names[p.id] = p.nickname;
     addScore(p.id, g.points);
     // C5: 풍선 터뜨림은 호스트 전용 이벤트, 관객은 본인에게만 가벼운 me:tick
@@ -1720,7 +2048,13 @@ function createBalloon() {
       popper: p.id, nickname: p.nickname, team: p.team, color: p.color,
       points: g.points, popped: g.popped, total: g.total, myPops: g.byId[p.id]
     }, false);
-    playMeTick(socket, { t: 'balloon', myPops: g.byId[p.id], popped: g.popped, total: g.total, score: p.score });
+    if (socket) playMeTick(socket, { t: 'balloon', myPops: g.byId[p.id], popped: g.popped, total: g.total, score: p.score });
+  }
+
+  g.playAction = function (type, payload, p, socket) {
+    if (type !== 'balloon:pop' || g.status !== 'playing' || phase !== 'playing') return;
+    if (!rateOk(socket, 'balloon', 10, 1000)) return;
+    applyBalloonPop(p, socket);
     if (g.popped >= g.total) finishBalloon(); else broadcastHostThrottled(250);
   };
 
@@ -1736,8 +2070,28 @@ function createBalloon() {
   };
 
   /** 공통 경량 tick — 관객에게 진행 상황을 4Hz로 전달 */
-  g.tick = function () {
+  g.tick = function (dt) {
     if (g.status !== 'playing') return;
+    // 연습 모드: 가상 관객이 자동으로 풍선을 터뜨린다 — 초당 8개 예산으로 1,000명에서도 폭주 방지
+    if (simTotal > 0) {
+      const step = (typeof dt === 'number' && dt > 0) ? dt : 0.05;
+      g._simBudget = Math.min(8, (g._simBudget || 0) + 8 * step);
+      for (const p of participants.values()) {
+        if (!p.isSim) continue;
+        const rate = simRateFor(p, 0.2, 0.5);
+        g._simAcc[p.id] = (g._simAcc[p.id] || 0) + rate * step;
+        while (g._simAcc[p.id] >= 1) {
+          g._simAcc[p.id] -= 1;
+          if (g._simBudget < 1) { g._simAcc[p.id] = Math.min(g._simAcc[p.id], 0.9); break; }
+          g._simBudget -= 1;
+          applyBalloonPop(p, null);
+          if (g.popped >= g.total) { finishBalloon(); break; }
+        }
+        if (g.status !== 'playing') break;
+      }
+      if (g.status !== 'playing') return;
+      broadcastHostThrottled(250);
+    }
     const now = Date.now();
     if (now - (g._lastTick || 0) < 250) return;
     g._lastTick = now;
@@ -1747,7 +2101,7 @@ function createBalloon() {
   function finishBalloon() {
     if (g.status === 'finished') return;
     g.status = 'finished'; phase = 'finished'; pausedAt = null;
-    const list = Object.keys(g.byId).map((id) => ({ id, nickname: g.names[id] || '?', count: g.byId[id] }))
+    const list = Object.keys(g.byId).map((id) => ({ id, nickname: g.names[id] || '?', count: g.byId[id], isSim: isSimId(id) }))
       .sort((a, b) => b.count - a.count);
     const results = list.map((r, i) => ({ ...r, rank: i + 1 }));
     [100, 70, 50, 30, 20, 10].forEach((pts, i) => { if (results[i]) addScore(results[i].id, pts); });
@@ -1766,6 +2120,23 @@ function createBalloon() {
   g.meSnapshot = function (clientId) {
     return { myPops: (clientId && g.byId[clientId]) || 0, myResult: clientId ? (g._resultMap.get(clientId) || null) : null };
   };
+
+  /** 연습 모드: 가상 관객 비우기 — 가상 관객이 터뜨린 풍선 수·결과를 즉시 정리 */
+  g.simPurge = function (simIds) {
+    let simPops = 0;
+    for (const id of simIds) {
+      if (g.byId[id] != null) { simPops += g.byId[id]; delete g.byId[id]; }
+      delete g.names[id];
+    }
+    g.popped = Math.max(0, g.popped - simPops);
+    g._simAcc = {}; g._simBudget = 0;
+    if (Array.isArray(g.results)) {
+      const filtered = g.results.filter((r) => !simIds.has(r.id)).map((r, i) => ({ ...r, rank: i + 1 }));
+      g.results = filtered.length ? filtered : null;
+      g._resultMap = new Map(filtered.map((r) => [r.id, r]));
+    }
+    return false;
+  };
   return g;
 }
 
@@ -1775,13 +2146,38 @@ function createTen() {
   const g = {
     id: 'ten', timers: [], status: 'ready', targetMs: 10000, startedAt: null,
     users: {}, results: null, finishedCount: 0, countingCount: 0, pauseOffsetMs: 0,
-    _resultMap: new Map(), _lastTick: 0
+    _resultMap: new Map(), _lastTick: 0, _simStop: {}
   };
+
+  function applyTenGo(p, startAt) {
+    if (g.users[p.id]) return;
+    g.users[p.id] = { id: p.id, nickname: p.nickname, team: p.team, startAt: startAt || Date.now(), stopAt: null, elapsed: null };
+    g.countingCount++;
+  }
+  function applyTenStop(p) {
+    const u = g.users[p.id];
+    if (!u || u.stopAt) return false;
+    u.stopAt = Date.now();
+    u.elapsed = Math.max(0, u.stopAt - u.startAt - g.pauseOffsetMs);
+    g.finishedCount++;
+    // H3: 자동 종료 집계는 현재 연결된 참가자 수 기준
+    const cc = connectedCount();
+    if (cc > 0 && g.finishedCount >= cc) {
+      gLater(1200, () => { if (g.status === 'playing') finishTen(); });
+    }
+    return true;
+  }
 
   g.start = function () {
     g.status = 'playing'; g.startedAt = Date.now(); g.users = {}; g.results = null;
-    g.finishedCount = 0; g.countingCount = 0; g.pauseOffsetMs = 0; g._resultMap = new Map(); g._lastTick = 0;
+    g.finishedCount = 0; g.countingCount = 0; g.pauseOffsetMs = 0; g._resultMap = new Map(); g._lastTick = 0; g._simStop = {};
     gLater(45000, () => { if (g.status === 'playing') finishTen(); });
+    // 연습 모드: 가상 관객은 시작과 동시에 눈을 감고 8.5~11.5초 사이 자연스러운 분포로 멈춘다
+    for (const p of participants.values()) {
+      if (!p.isSim) continue;
+      applyTenGo(p, g.startedAt);
+      g._simStop[p.id] = 8500 + crypto.randomInt(3001);
+    }
     emitEvent('ten:start', { targetMs: g.targetMs });
     return true;
   };
@@ -1789,27 +2185,30 @@ function createTen() {
   g.playAction = function (type, payload, p) {
     if (type === 'ten:go') {
       if (g.status !== 'playing' || g.users[p.id]) return;
-      g.users[p.id] = { id: p.id, nickname: p.nickname, team: p.team, startAt: Date.now(), stopAt: null, elapsed: null };
-      g.countingCount++;
+      applyTenGo(p, Date.now());
       // C5: 조작 1건마다 전원 tick 대신 250ms 스로틀 경량 tick으로 집계 반영
     } else if (type === 'ten:stop') {
       if (g.status !== 'playing') return;
-      const u = g.users[p.id];
-      if (!u || u.stopAt) return;
-      u.stopAt = Date.now();
-      u.elapsed = Math.max(0, u.stopAt - u.startAt - g.pauseOffsetMs);
-      g.finishedCount++;
-      // H3: 자동 종료 집계는 현재 연결된 참가자 수 기준
-      const cc = connectedCount();
-      if (cc > 0 && g.finishedCount >= cc) {
-        gLater(1200, () => { if (g.status === 'playing') finishTen(); });
-      }
+      applyTenStop(p);
     }
   };
 
   g.tick = function () {
     if (g.status !== 'playing') return;
     const now = Date.now();
+    if (simTotal > 0) {
+      for (const p of participants.values()) {
+        if (!p.isSim) continue;
+        let u = g.users[p.id];
+        if (!u) { applyTenGo(p, now); g._simStop[p.id] = 8500 + crypto.randomInt(3001); u = g.users[p.id]; }
+        if (u.stopAt) continue;
+        if (g._simStop[p.id] == null) g._simStop[p.id] = 8500 + crypto.randomInt(3001);
+        if (now - u.startAt - g.pauseOffsetMs >= g._simStop[p.id]) {
+          applyTenStop(p);
+          if (g.status !== 'playing') return;
+        }
+      }
+    }
     if (now - (g._lastTick || 0) < 250) return;
     g._lastTick = now;
     emitTick({ t: 'ten', counting: g.countingCount, stopped: g.finishedCount, targetMs: g.targetMs });
@@ -1825,7 +2224,7 @@ function createTen() {
     const D = DIFF[settings.difficulty];
     const list = Object.values(g.users).filter((u) => u.stopAt).map((u) => {
       const el = u.elapsed; const diff = Math.abs(el - g.targetMs);
-      return { id: u.id, nickname: u.nickname, team: u.team, elapsedMs: Math.round(el), diffMs: Math.round(diff) };
+      return { id: u.id, nickname: u.nickname, team: u.team, isSim: isSimId(u.id), elapsedMs: Math.round(el), diffMs: Math.round(diff) };
     }).sort((a, b) => a.diffMs - b.diffMs || a.elapsedMs - b.elapsedMs);
     list.forEach((r, i) => {
       r.rank = i + 1;
@@ -1864,6 +2263,19 @@ function createTen() {
       meResult: clientId ? (g._resultMap.get(clientId) || null) : null
     };
   };
+
+  /** 연습 모드: 가상 관객 비우기 — 가상 관객의 기록·결과를 즉시 제거 */
+  g.simPurge = function (simIds) {
+    for (const id of simIds) { delete g.users[id]; delete g._simStop[id]; }
+    g.countingCount = Object.keys(g.users).length;
+    g.finishedCount = Object.values(g.users).filter((u) => u.stopAt).length;
+    if (Array.isArray(g.results)) {
+      const filtered = g.results.filter((r) => !simIds.has(r.id)).map((r, i) => ({ ...r, rank: i + 1 }));
+      g.results = filtered.length ? filtered : null;
+      g._resultMap = new Map(filtered.map((r) => [r.id, r]));
+    }
+    return false;
+  };
   return g;
 }
 
@@ -1874,7 +2286,7 @@ function createColor() {
     id: 'color', timers: [], status: 'ready', round: 0, maxRounds: 10,
     target: null, ink: null, activeColors: [], winMs: 4500, deadline: null,
     choices: {}, alive: new Set(), eliminated: [], roundResults: null, results: null, teamMode: false,
-    _resultMap: new Map(), _lastTick: 0
+    _resultMap: new Map(), _lastTick: 0, _simPlan: [], _simPtr: 0, _simRoundAt: 0
   };
 
   function aliveConnectedCount() {
@@ -1891,7 +2303,7 @@ function createColor() {
     g.activeColors = COLOR_IDS.slice(0, D.colorCount);
     g.winMs = D.colorWin; g.round = 0; g.maxRounds = 10;
     g.eliminated = []; g.roundResults = null; g.results = null; g.choices = {}; g._resultMap = new Map(); g._lastTick = 0;
-    g.target = null; g.ink = null; g.deadline = null;
+    g.target = null; g.ink = null; g.deadline = null; g._simPlan = []; g._simPtr = 0; g._simRoundAt = 0;
     g.alive = new Set([...participants.values()].filter((p) => p.connected).map((p) => p.id));
     if (g.alive.size === 0) toastHost('참여 중인 관객이 없습니다. 참가자가 입장하면 게임에 반영됩니다.', 'warn');
     g.status = 'intermission';
@@ -1903,6 +2315,45 @@ function createColor() {
     if (g.status === 'intermission' && g.round === 0 && !g.teamMode) g.alive.add(p.id);
   };
 
+  /** 연습 모드: 라운드마다 가상 관객의 선택 시각·색깔 계획 (약 72% 정답) */
+  function buildColorSimPlan() {
+    const plan = [];
+    const pool = g.activeColors;
+    for (const p of participants.values()) {
+      if (!p.isSim) continue;
+      if (!g.teamMode && !g.alive.has(p.id)) continue;
+      const frac = Math.random();
+      const delayMs = Math.max(250, Math.round((0.5 + frac * Math.max(0.3, g.winMs / 1000 - 1.0)) * 1000));
+      if (delayMs >= g.winMs - 50) continue;
+      const correct = crypto.randomInt(100) < 72;
+      let color = g.target;
+      if (!correct) {
+        const others = pool.filter((c) => c !== g.target);
+        if (others.length) color = others[crypto.randomInt(others.length)];
+      }
+      plan.push({ id: p.id, delayMs, color });
+    }
+    plan.sort((a, b) => a.delayMs - b.delayMs);
+    return plan;
+  }
+  function applyColorPick(p, color) {
+    if (!p || !color || g.status !== 'round') return false;
+    if (g.choices[p.id] != null) return false;
+    if (!g.activeColors.includes(color)) return false;
+    if (!g.teamMode && !g.alive.has(p.id)) return false;
+    g.choices[p.id] = color;
+    return true;
+  }
+  function processColorSimPlan() {
+    if (!g._simPlan.length || g._simPtr >= g._simPlan.length) return;
+    const elapsed = Date.now() - (g._simRoundAt || Date.now());
+    while (g._simPtr < g._simPlan.length && g._simPlan[g._simPtr].delayMs <= elapsed) {
+      const it = g._simPlan[g._simPtr++];
+      const p = participants.get(it.id);
+      if (p && p.isSim) applyColorPick(p, it.color);
+    }
+  }
+
   function beginRound() {
     if (g.status === 'finished') return;
     g.round++;
@@ -1913,22 +2364,22 @@ function createColor() {
     g.choices = {}; g.roundResults = null;
     g.deadline = Date.now() + g.winMs;
     g.status = 'round';
+    g._simRoundAt = Date.now();
+    g._simPlan = buildColorSimPlan(); g._simPtr = 0;
     emitEvent('color:round', { round: g.round, target: g.target, ink: g.ink, winMs: g.winMs, deadline: g.deadline, activeColors: g.activeColors });
     broadcastAll();
     gLater(g.winMs, endRound);
   }
 
   g.playAction = function (type, payload, p) {
-    if (type !== 'color:pick' || g.status !== 'round') return;
-    if (g.choices[p.id] != null) return;
-    if (!g.activeColors.includes(payload && payload.color)) return;
-    if (!g.teamMode && !g.alive.has(p.id)) return;
-    g.choices[p.id] = payload.color;
+    if (type !== 'color:pick') return;
+    applyColorPick(p, payload && payload.color);
     // C5: 색깔 선택 1건마다 전원 tick 하지 않는다 — g.tick의 4Hz 경량 tick으로 집계
   };
 
   g.tick = function () {
     if (g.status !== 'round') return;
+    processColorSimPlan();
     const now = Date.now();
     if (now - (g._lastTick || 0) < 250) return;
     g._lastTick = now;
@@ -1991,7 +2442,7 @@ function createColor() {
     if (!g.teamMode) {
       list = ps.map((p) => {
         const el = g.eliminated.find((e) => e.id === p.id);
-        return { id: p.id, nickname: p.nickname, team: p.team, color: p.color, score: p.score, survived: g.alive.has(p.id), outRound: el ? el.round : null };
+        return { id: p.id, nickname: p.nickname, team: p.team, color: p.color, isSim: !!p.isSim, score: p.score, survived: g.alive.has(p.id), outRound: el ? el.round : null };
       }).sort((a, b) => (a.survived !== b.survived ? (a.survived ? -1 : 1) : ((b.outRound || 99) - (a.outRound || 99)) || b.score - a.score));
       list.forEach((r, i) => { r.rank = i + 1; });
       [100, 70, 50, 30, 20, 10].forEach((pt, i) => { if (list[i]) addScore(list[i].id, pt); });
@@ -2004,7 +2455,52 @@ function createColor() {
     broadcastAll();
   }
 
-  g.onResume = function (ms) { if (g.deadline) g.deadline += ms; };
+  g.onResume = function (ms) {
+    if (g.deadline) g.deadline += ms;
+    if (g._simRoundAt) g._simRoundAt += ms;
+  };
+
+  /** 연습 모드: 진행 중 라운드에 합류한 가상 관객은 남은 시간 안에서 선택한다 */
+  g.simOnAdd = function (newSims) {
+    if (g.status !== 'round' || phase !== 'playing' || !newSims || !newSims.length) return;
+    const elapsed = Date.now() - (g._simRoundAt || Date.now());
+    const pool = g.activeColors;
+    for (const p of newSims) {
+      if (!g.teamMode && !g.alive.has(p.id)) continue;
+      const delayMs = Math.max(elapsed + 150, Math.round((0.5 + Math.random() * Math.max(0.3, g.winMs / 1000 - 1.0)) * 1000));
+      if (delayMs >= g.winMs - 50) continue;
+      const correct = crypto.randomInt(100) < 72;
+      let color = g.target;
+      if (!correct) { const others = pool.filter((c) => c !== g.target); if (others.length) color = others[crypto.randomInt(others.length)]; }
+      g._simPlan.push({ id: p.id, delayMs, color });
+    }
+    g._simPlan.sort((a, b) => a.delayMs - b.delayMs);
+    g._simPtr = 0;
+  };
+
+  /** 연습 모드: 가상 관객 비우기 — 생존·탈락·선택·결과에서 즉시 제거 */
+  g.simPurge = function (simIds) {
+    g.eliminated = (g.eliminated || []).filter((e) => !simIds.has(e.id));
+    for (const id of simIds) { g.alive.delete(id); delete g.choices[id]; }
+    g._simPlan = (g._simPlan || []).filter((it) => !simIds.has(it.id));
+    g._simPtr = 0;
+    if (g.roundResults) {
+      let correctN = 0, wrongN = 0;
+      for (const ch of Object.values(g.choices)) { if (ch === g.target) correctN++; else wrongN++; }
+      g.roundResults.correct = correctN; g.roundResults.wrong = wrongN;
+      g.roundResults.eliminated = (g.roundResults.eliminated || []).filter((e) => !simIds.has(e.id));
+      g.roundResults.eliminatedTotal = g.roundResults.eliminated.length;
+      g.roundResults.total = connectedCount();
+      g.roundResults.answered = Object.keys(g.choices).length;
+      g.roundResults.aliveCount = aliveConnectedCount();
+    }
+    if (Array.isArray(g.results)) {
+      const filtered = g.results.filter((r) => !(simIds.has(r.id) && !r.isTeam)).map((r, i) => ({ ...r, rank: i + 1 }));
+      g.results = filtered.length ? filtered : null;
+      g._resultMap = new Map(filtered.map((r) => [g.teamMode ? ('team-' + r.team) : r.id, r]));
+    }
+    return false;
+  };
 
   g.action = function (type) {
     if (type === 'color:end' && (g.status === 'round' || g.status === 'intermission')) {
@@ -2123,6 +2619,20 @@ function createRacing() {
       drawnCount: g.drawn.length, poolSize: g.pool.length, history: g.history.slice(-6)
     };
   };
+
+  /** 연습 모드: 가상 관객 비우기 — 후보 풀·트랙 레인·당첨 기록에서 가상 관객 제거 */
+  g.simPurge = function (simIds, simNicks) {
+    const drop = (label) => !!(simNicks && simNicks.has(label));
+    if (g.status === 'ready') { g.refreshPool(); return false; }
+    g.pool = (g.pool || []).filter((e) => !drop(e.label));
+    g.remaining = (g.remaining || []).filter((e) => !drop(e.label));
+    g.drawn = (g.drawn || []).filter((e) => !drop(e.label));
+    g.winners = (g.winners || []).filter((w) => !drop(w.label));
+    g.lanes = (g.lanes || []).filter((l) => !drop(l.label));
+    if (g.results) g.results = { winners: g.winners, lanes: g.lanes };
+    g.history = (g.history || []).map((h) => ({ ...h, winners: (h.winners || []).filter((w) => !drop(w.label)) }));
+    return false;
+  };
   return g;
 }
 
@@ -2131,7 +2641,8 @@ function createRacing() {
 function createDog() {
   const g = {
     id: 'dog', timers: [], status: 'ready', round: 0, windowMs: 6000, endsAt: null,
-    calls: {}, names: {}, colors: {}, callTotal: 0, winner: null, results: null, lastTick: 0, _lastPlayTick: 0
+    calls: {}, names: {}, colors: {}, callTotal: 0, winner: null, results: null, lastTick: 0, _lastPlayTick: 0,
+    _simAcc: {}, _simBudget: 0
   };
 
   g.start = function () {
@@ -2139,7 +2650,7 @@ function createDog() {
     clearGameTimers(g);
     g.round++; g.windowMs = D.dogSec * 1000; g.endsAt = Date.now() + g.windowMs;
     g.calls = {}; g.names = {}; g.colors = {}; g.callTotal = 0; g.winner = null; g.results = null;
-    g.status = 'calling'; g.lastTick = 0; g._lastPlayTick = 0;
+    g.status = 'calling'; g.lastTick = 0; g._lastPlayTick = 0; g._simAcc = {}; g._simBudget = 0;
     emitEvent('dog:start', { round: g.round, windowMs: g.windowMs, endsAt: g.endsAt });
     gLater(g.windowMs, () => { if (g.status === 'calling') finishDog(); });
     return true;
@@ -2150,17 +2661,40 @@ function createDog() {
       .sort((a, b) => b.calls - a.calls).slice(0, n);
   }
 
+  function applyDogCall(p) {
+    g.calls[p.id] = (g.calls[p.id] || 0) + 1;
+    g.names[p.id] = p.nickname; g.colors[p.id] = p.color; g.callTotal++;
+  }
+
   g.playAction = function (type, payload, p, socket) {
     if (type !== 'dog:call' || g.status !== 'calling') return;
     if (!rateOk(socket, 'dog', 12, 1000)) return;
-    g.calls[p.id] = (g.calls[p.id] || 0) + 1;
-    g.names[p.id] = p.nickname; g.colors[p.id] = p.color; g.callTotal++;
+    applyDogCall(p);
     playMeTick(socket, { t: 'dog', myCalls: g.calls[p.id], total: g.callTotal, score: p.score });
     broadcastHostThrottled(300);
   };
 
   g.tick = function (dt) {
     if (g.status !== 'calling') return;
+    // 연습 모드: 가상 관객이 1.2~3.0회/초 속도로 강아지를 부른다 — 초당 30회 예산으로 1,000명에서도 폭주 방지
+    if (simTotal > 0) {
+      const step = (typeof dt === 'number' && dt > 0) ? dt : 0.05;
+      g._simBudget = Math.min(30, (g._simBudget || 0) + 30 * step);
+      let called = 0;
+      for (const p of participants.values()) {
+        if (!p.isSim) continue;
+        const rate = simRateFor(p, 1.2, 3.0);
+        g._simAcc[p.id] = (g._simAcc[p.id] || 0) + rate * step;
+        while (g._simAcc[p.id] >= 1) {
+          g._simAcc[p.id] -= 1;
+          if (g._simBudget < 1) { g._simAcc[p.id] = Math.min(g._simAcc[p.id], 0.9); break; }
+          g._simBudget -= 1;
+          applyDogCall(p);
+          called++;
+        }
+      }
+      if (called > 0) broadcastHostThrottled(300);
+    }
     g.lastTick += dt * 1000;
     const now = Date.now();
     if (g.lastTick >= 150) {
@@ -2209,6 +2743,18 @@ function createDog() {
   g.meSnapshot = function (clientId) {
     return { meCalls: (clientId && g.calls[clientId]) || 0 };
   };
+
+  /** 연습 모드: 가상 관객 비우기 — 가상 관객의 호출·우승 기록을 즉시 정리 */
+  g.simPurge = function (simIds) {
+    for (const id of simIds) { delete g.calls[id]; delete g.names[id]; delete g.colors[id]; }
+    g._simAcc = {}; g._simBudget = 0;
+    let total = 0;
+    for (const k of Object.keys(g.calls)) total += g.calls[k];
+    g.callTotal = total;
+    if (g.winner && simIds.has(g.winner.id)) g.winner = null;
+    if (g.results) g.results = { winner: g.winner, top: topCallers(5), total: g.callTotal };
+    return false;
+  };
   return g;
 }
 
@@ -2217,7 +2763,7 @@ function createDog() {
 function createKart() {
   const g = {
     id: 'kart', timers: [], status: 'ready', countdown: 0, elapsed: 0, laps: 3,
-    racers: [], results: null, maxV: 10, tapPower: 0.9, botRate: [9, 12], botAcc: {},
+    racers: [], results: null, maxV: 10, tapPower: 0.9, botRate: [9, 12], botAcc: {}, _simAcc: {},
     _racerMap: new Map(), _resultMap: new Map(), _rankMap: new Map(), _top: [], _rankedIds: [],
     _lastHostFull: 0, _lastPlayTick: 0, _lastMeTick: 0, _lastStandings: 0
   };
@@ -2226,7 +2772,7 @@ function createKart() {
     const D = DIFF[settings.difficulty];
     clearGameTimers(g);
     g.maxV = D.kartMaxV; g.tapPower = g.maxV * 0.097; g.botRate = D.kartBot;
-    g.laps = 3; g.countdown = 3.2; g.elapsed = 0; g.results = null; g.botAcc = {};
+    g.laps = 3; g.countdown = 3.2; g.elapsed = 0; g.results = null; g.botAcc = {}; g._simAcc = {};
     g.racers = buildRaceEntities(10).map((r) => ({ ...r, dist: 0, lapsDone: 0, v: 0, finishTime: null, taps: 0, rank: null }));
     g._racerMap = new Map(g.racers.map((r) => [r.id, r]));
     g._resultMap = new Map(); g._rankMap = new Map(); g._top = [];
@@ -2310,6 +2856,7 @@ function createKart() {
     g.elapsed += dt * 1000;
     const total = g.laps * 100;
     let finished = 0;
+    const teamRates = simTotal > 0 && settings.teamMode ? computeSimTeamRates(6.0, 9.0, 10.2) : null;
     for (const r of g.racers) {
       if (r.finishTime != null) { finished++; continue; }
       if (r.isBot) {
@@ -2318,6 +2865,17 @@ function createKart() {
         let whole = Math.floor(acc);
         g.botAcc[r.id] = acc - whole;
         while (whole-- > 0) applyTap(r);
+      } else if (simTotal > 0) {
+        // 연습 모드: 가상 관객이 자기 카트(또는 팀 카트)를 자동 부스트
+        let rate = 0;
+        if (teamRates) rate = teamRates[r.team] || 0;
+        else { const sp = participants.get(r.id); if (sp && sp.isSim) rate = simRateFor(sp, 6.0, 9.0); }
+        if (rate > 0) {
+          let acc = (g._simAcc[r.id] || 0) + rate * dt;
+          let whole = Math.floor(acc);
+          g._simAcc[r.id] = acc - whole;
+          while (whole-- > 0) applyTap(r);
+        }
       }
       r.v *= Math.exp(-dt / 0.9);
       r.dist += r.v * dt;
@@ -2342,7 +2900,7 @@ function createKart() {
       r.rank = i + 1;
       if (r.finishTime != null) awardEntity(r, i < pts.length ? pts[i] : 2);
       return {
-        rank: i + 1, id: r.id, name: r.name, color: r.color, isTeam: r.isTeam, isBot: r.isBot,
+        rank: i + 1, id: r.id, name: r.name, color: r.color, isTeam: r.isTeam, isBot: r.isBot, isSim: isSimId(r.id),
         finishTime: r.finishTime == null ? null : Math.round(r.finishTime),
         dist: Math.round(r.dist * 10) / 10, lapsDone: r.lapsDone, taps: r.taps
       };
@@ -2393,6 +2951,33 @@ function createKart() {
       myResult: rid ? (g._resultMap.get(rid) || null) : null
     };
   };
+
+  /** 연습 모드: 가상 관객 비우기 — 가상 카트와 결과를 제거하고, 남은 카트가 없으면 게임을 로비로 되돌린다 */
+  g.simPurge = function (simIds) {
+    let resetNeeded = false;
+    g._simAcc = {};
+    if (Array.isArray(g.racers) && g.racers.length) {
+      const before = g.racers.length;
+      g.racers = g.racers.filter((r) => !simIds.has(r.id));
+      if (g.racers.length !== before) {
+        g._racerMap = new Map(g.racers.map((r) => [r.id, r]));
+        g._rankedIds = g._rankedIds.filter((id) => g._racerMap.has(id));
+        if (g.racers.length === 0) {
+          if (g.status === 'countdown' || g.status === 'racing') resetNeeded = true;
+        } else {
+          refreshStandings();
+        }
+      }
+    }
+    if (Array.isArray(g.results)) {
+      const filtered = g.results.filter((r) => !simIds.has(r.id)).map((r, i) => ({ ...r, rank: i + 1 }));
+      if (filtered.length === 0) resetNeeded = true;
+      g.results = filtered;
+      g._resultMap = new Map(filtered.map((r) => [r.id, r]));
+      refreshStandings();
+    }
+    return resetNeeded;
+  };
   return g;
 }
 
@@ -2401,7 +2986,7 @@ function createKart() {
 function createSnow() {
   const g = {
     id: 'snow', timers: [], status: 'ready', elapsed: 0, maxTime: 80000,
-    entities: [], results: null, koOrder: [], hitCount: 0, lastTick: 0, botAcc: {},
+    entities: [], results: null, koOrder: [], hitCount: 0, lastTick: 0, botAcc: {}, _simAcc: {}, _simBudget: 0,
     _entMap: new Map(), _resultMap: new Map(), _aliveCount: 0,
     _lastHostFull: 0, _lastPlayTick: 0, _lastMeTick: 0
   };
@@ -2409,7 +2994,7 @@ function createSnow() {
   g.start = function () {
     const D = DIFF[settings.difficulty];
     clearGameTimers(g);
-    g.elapsed = 0; g.results = null; g.koOrder = []; g.hitCount = 0; g.lastTick = 0; g.botAcc = {};
+    g.elapsed = 0; g.results = null; g.koOrder = []; g.hitCount = 0; g.lastTick = 0; g.botAcc = {}; g._simAcc = {}; g._simBudget = 0;
     g._resultMap = new Map(); g._lastHostFull = 0; g._lastPlayTick = 0; g._lastMeTick = 0;
     g.maxTime = D.snowMaxMs;
     g.entities = buildRaceEntities(8).map((e) => ({ ...e, hp: 100, maxHp: 100, alive: true, koAt: null, thrown: 0, hitDealt: 0 }));
@@ -2502,6 +3087,30 @@ function createSnow() {
       if (g.botAcc[e.id] >= 1) { g.botAcc[e.id] = 0; throwSnow(e, null); }
     }
     if (g.status !== 'playing') return;
+    // 연습 모드: 가상 관객(또는 가상 관객이 속한 팀)이 자동으로 눈덩이를 던진다 — 초당 방출 예산(40회)으로 1,000명에서도 폭주 방지
+    if (simTotal > 0) {
+      const teamRates = settings.teamMode ? computeSimTeamRates(1.0, 1.8, 3.0) : null;
+      const teamMembers = teamRates ? simTeamMembers() : null;
+      g._simBudget = Math.min(40, (g._simBudget || 0) + 40 * dt);
+      for (const e of g.entities) {
+        if (!e.alive || e.isBot) continue;
+        let rate = 0; let thrower = null; let members = null;
+        if (teamRates) { rate = teamRates[e.team] || 0; members = teamMembers ? teamMembers[e.team] : null; }
+        else { const sp = participants.get(e.id); if (sp && sp.isSim) { rate = simRateFor(sp, 1.0, 1.8); thrower = sp; } }
+        if (rate <= 0) continue;
+        g._simAcc[e.id] = (g._simAcc[e.id] || 0) + rate * dt;
+        while (g._simAcc[e.id] >= 1) {
+          g._simAcc[e.id] -= 1;
+          if (g._simBudget < 1) { g._simAcc[e.id] = Math.min(g._simAcc[e.id], 0.9); break; }
+          g._simBudget -= 1;
+          const who = members && members.length ? members[crypto.randomInt(members.length)] : thrower;
+          throwSnow(e, who || null);
+          if (g.status !== 'playing') break;
+        }
+        if (g.status !== 'playing') break;
+      }
+      if (g.status !== 'playing') return;
+    }
     if (g.elapsed >= g.maxTime) { finishSnow(); return; }
     pushTicks(false);
   };
@@ -2532,7 +3141,7 @@ function createSnow() {
       e.rank = i + 1;
       awardEntity(e, i < pts.length ? pts[i] : 5);
       return {
-        rank: i + 1, id: e.id, name: e.name, color: e.color, isTeam: e.isTeam, isBot: e.isBot,
+        rank: i + 1, id: e.id, name: e.name, color: e.color, isTeam: e.isTeam, isBot: e.isBot, isSim: isSimId(e.id),
         team: e.team || null, hp: Math.round(e.hp), alive: e.alive, koAt: e.koAt, thrown: e.thrown, hitDealt: e.hitDealt
       };
     });
@@ -2562,6 +3171,29 @@ function createSnow() {
       myAlive: me ? me.alive : null,
       myResult: myId ? (g._resultMap.get(myId) || null) : null
     };
+  };
+
+  /** 연습 모드: 가상 관객 비우기 — 가상 눈사람과 결과를 제거하고, 남은 눈사람이 없으면 게임을 로비로 되돌린다 */
+  g.simPurge = function (simIds) {
+    let resetNeeded = false;
+    g._simAcc = {}; g._simBudget = 0;
+    if (Array.isArray(g.entities) && g.entities.length) {
+      const before = g.entities.length;
+      g.entities = g.entities.filter((e) => !simIds.has(e.id));
+      if (g.entities.length !== before) {
+        g._entMap = new Map(g.entities.map((e) => [e.id, e]));
+        g._aliveCount = g.entities.filter((e) => e.alive).length;
+        g.koOrder = g.koOrder.filter((id) => !simIds.has(id));
+        if (g.entities.length === 0 && (g.status === 'playing' || g.status === 'ending')) resetNeeded = true;
+      }
+    }
+    if (Array.isArray(g.results)) {
+      const filtered = g.results.filter((r) => !simIds.has(r.id)).map((r, i) => ({ ...r, rank: i + 1 }));
+      if (filtered.length === 0) resetNeeded = true;
+      g.results = filtered;
+      g._resultMap = new Map(filtered.map((r) => [r.id, r]));
+    }
+    return resetNeeded;
   };
   return g;
 }
@@ -2631,7 +3263,7 @@ function createBowling() {
     g.results = sorted.map((pl, i) => {
       if (i < pts.length) awardEntity(pl.ent, pts[i]);
       return {
-        rank: i + 1, id: pl.id, name: pl.name, color: pl.color, isTeam: pl.isTeam, isBot: pl.isBot,
+        rank: i + 1, id: pl.id, name: pl.name, color: pl.color, isTeam: pl.isTeam, isBot: pl.isBot, isSim: isSimId(pl.id),
         team: pl.team, rolls: pl.rolls, score: pl.score,
         strike: pl.rolls[0] === 10, spare: pl.rolls.length === 2 && pl.score === 10
       };
@@ -2648,7 +3280,7 @@ function createBowling() {
   g.hostSnapshot = function () {
     return {
       id: 'bowling', status: g.status,
-      players: g.players.map((p) => ({ id: p.id, name: p.name, color: p.color, isTeam: p.isTeam })),
+      players: g.players.map((p) => ({ id: p.id, name: p.name, color: p.color, isTeam: p.isTeam, isBot: p.isBot, isSim: isSimId(p.id) })),
       current: g.current, results: g.results,
       progress: { done: Math.min(g.qi, g.queue.length), total: g.queue.length }
     };
@@ -2663,6 +3295,28 @@ function createBowling() {
     const p = clientId ? participants.get(clientId) : null;
     const myEntId = p ? (settings.teamMode ? 'team-' + p.team : p.id) : null;
     return { myResult: (myEntId && g.status === 'finished') ? (g._resultMap.get(myEntId) || null) : null };
+  };
+
+  /** 연습 모드: 가상 관객 비우기 — 가상 선수의 투구·차례·결과를 즉시 제거 */
+  g.simPurge = function (simIds) {
+    let resetNeeded = false;
+    const before = g.players.length;
+    g.players = g.players.filter((pl) => !simIds.has(pl.id));
+    if (g.players.length !== before) {
+      const processed = g.queue.slice(0, g.qi).filter((q) => !simIds.has(q.playerId));
+      const rest = g.queue.slice(g.qi).filter((q) => !simIds.has(q.playerId));
+      g.queue = processed.concat(rest);
+      g.qi = processed.length;
+      if (g.current && simIds.has(g.current.playerId)) g.current = null;
+    }
+    if (Array.isArray(g.results)) {
+      const filtered = g.results.filter((r) => !simIds.has(r.id)).map((r, i) => ({ ...r, rank: i + 1 }));
+      if (filtered.length === 0) resetNeeded = true;
+      g.results = filtered;
+      g._resultMap = new Map(filtered.map((r) => [r.id, r]));
+    }
+    if (g.status === 'rolling' && g.players.length === 0) resetNeeded = true;
+    return resetNeeded;
   };
   return g;
 }
@@ -2833,6 +3487,16 @@ hostNsp.on('connection', (socket) => {
   socket.on('host:pause', () => { try { hostPause(); } catch (e) { console.error(e); } });
   socket.on('host:reset', () => { try { resetGame(); } catch (e) { console.error(e); } });
 
+  // 연습 모드 — 인증된 /host 네임스페이스에서만 처리( /play 소켓에는 리스너가 없음)
+  socket.on('host:simAdd', (msg) => {
+    if (!rateOk(socket, 'simAdd', 12, 1000)) return;
+    try { addSimParticipants(msg && msg.count); } catch (e) { console.error('sim add error:', e); }
+  });
+  socket.on('host:simClear', () => {
+    if (!rateOk(socket, 'simClear', 12, 1000)) return;
+    try { clearSimParticipants(); } catch (e) { console.error('sim clear error:', e); }
+  });
+
   socket.on('host:action', (msg) => {
     if (!msg || !game || !game.action) return;
     if (!rateOk(socket, 'action:' + String(msg.type || ''), 80, 1000)) return;
@@ -2846,12 +3510,21 @@ hostNsp.on('connection', (socket) => {
   });
 
   socket.on('host:participantsClear', () => {
-    for (const p of participants.values()) { if (p._ghostTimer) clearTimeout(p._ghostTimer); }
+    const simIds = new Set();
+    for (const p of participants.values()) {
+      if (p._ghostTimer) clearTimeout(p._ghostTimer);
+      if (p.isSim) simIds.add(p.id);
+    }
+    let resetNeeded = false;
+    if (simIds.size && game && game.simPurge) { try { resetNeeded = !!game.simPurge(simIds, new Set()); } catch (e) { console.error('sim clear error:', e); } }
     participants.clear();
+    simNameSeq = 0;
+    simTotal = 0;
     for (const s of playNsp.sockets.values()) {
       s.data.clientId = null;
       s.emit('kicked');
     }
+    if (resetNeeded) { resetGame(); return; }
     if (game && game.refreshPool && phase === 'lobby') game.refreshPool();
     broadcastAll();
   });
@@ -2872,11 +3545,12 @@ hostNsp.on('connection', (socket) => {
 
 // H3: 끊긴 참가자는 connected=false로 표시하고, 재접속 유예(DISCONNECT_GRACE_MS)가 지나면 정리
 function scheduleGhostCleanup(cid, p) {
+  if (!p || p.isSim) return; // 연습용 가상 관객은 유령 정리 대상에서 제외
   if (p._ghostTimer) clearTimeout(p._ghostTimer);
   p._ghostTimer = setTimeout(() => {
     p._ghostTimer = null;
     const cur = participants.get(cid);
-    if (cur === p && !p.connected) {
+    if (cur === p && !p.connected && !p.isSim) {
       participants.delete(cid);
       broadcastAllThrottled(300);
     }
@@ -2893,7 +3567,9 @@ playNsp.on('connection', (socket) => {
   socket.on('play:join', (msg, ack) => {
     const reply = (o) => { if (typeof ack === 'function') { try { ack(o); } catch (e) { /* ignore */ } } };
     try {
-      const cid = validateClientId(msg && msg.clientId) || ('c-' + crypto.randomBytes(6).toString('hex'));
+      let cid = validateClientId(msg && msg.clientId) || ('c-' + crypto.randomBytes(6).toString('hex'));
+      // 가상 관객 id(sim- 접두)는 실제 관객이 사칭하거나 가로챌 수 없다
+      if (/^sim-/.test(cid) || (participants.get(cid) && participants.get(cid).isSim)) cid = 'c-' + crypto.randomBytes(6).toString('hex');
       let nickname = sanitizeNick(msg && msg.nickname);
       if (!nickname) { reply({ ok: false, error: '닉네임을 입력하세요.' }); return; }
 

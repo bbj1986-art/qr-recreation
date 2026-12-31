@@ -54,7 +54,7 @@
       const btn = ui.querySelector('[data-podium-full]');
       if (btn) btn.onclick = () => {
         const medal = (r) => String(r);
-        const rows = results.map((r) => `<tr class="${r.rank <= 3 ? 'top' : ''}"><td class="r-rank">${medal(r.rank)}</td><td><span class="r-color" style="background:${U.escapeHtml(r.color)}"></span>${U.escapeHtml(r.name)}${r.isTeam ? ' <small>(팀)</small>' : ''}${r.isBot ? ' <small>(AI)</small>' : ''}</td><td>${r.rolls.join(' + ')}</td><td class="r-num">${r.score}핀${r.strike ? ' 🔥STRIKE' : r.spare ? ' ✨SPARE' : ''}</td></tr>`).join('');
+        const rows = results.map((r) => `<tr class="${r.rank <= 3 ? 'top' : ''}"><td class="r-rank">${medal(r.rank)}</td><td><span class="r-color" style="background:${U.escapeHtml(r.color)}"></span>${U.escapeHtml(r.name)}${r.isSim ? ' <span class="tag-sim">연습</span>' : ''}${r.isTeam ? ' <small>(팀)</small>' : ''}${r.isBot ? ' <small>(AI)</small>' : ''}</td><td>${r.rolls.join(' + ')}</td><td class="r-num">${r.score}핀${r.strike ? ' 🔥STRIKE' : r.spare ? ' ✨SPARE' : ''}</td></tr>`).join('');
         host.showRankModal('볼링 전체 점수판', `<table class="rank-table"><thead><tr><th>순위</th><th>선수</th><th>투구</th><th style="text-align:right">합계</th></tr></thead><tbody>${rows}</tbody></table>`);
       };
       confetti();

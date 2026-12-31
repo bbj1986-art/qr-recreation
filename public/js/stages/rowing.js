@@ -138,7 +138,7 @@
       const medal = (r) => String(r);
       const rows = results.map((r) =>
         `<tr class="${r.rank <= 3 ? 'top' : ''}"><td class="r-rank">${medal(r.rank)}</td>` +
-        `<td><span class="r-color" style="background:${U.escapeHtml(r.color)}"></span>${U.escapeHtml(r.name)}${r.isTeam ? ' <small>(팀)</small>' : ''}${r.isBot ? ' <small>(AI)</small>' : ''}</td>` +
+        `<td><span class="r-color" style="background:${U.escapeHtml(r.color)}"></span>${U.escapeHtml(r.name)}${r.isSim ? ' <span class="tag-sim">연습</span>' : ''}${r.isTeam ? ' <small>(팀)</small>' : ''}${r.isBot ? ' <small>(AI)</small>' : ''}</td>` +
         `<td>${r.finishTime != null ? U.formatTime(r.finishTime) : `미완주 (${r.progress}m)`}</td>` +
         `<td class="r-num">${r.taps}회</td></tr>`
       ).join('');

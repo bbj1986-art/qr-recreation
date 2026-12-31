@@ -68,6 +68,15 @@
     els.scoreResetBtn.addEventListener('click', () => { if (confirm('모든 참가자의 점수를 0으로 초기화할까요?')) socket.emit('host:scoreReset'); });
     els.participantsClearBtn.addEventListener('click', () => { if (confirm('입장한 참가자를 모두 내보낼까요? (참가자는 다시 입장할 수 있습니다)')) socket.emit('host:participantsClear'); });
 
+    // 연습 모드 — 가상 관객 추가/비우기 (/host 인증 소켓 전용)
+    document.querySelectorAll('[data-sim-add]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const n = parseInt(b.dataset.simAdd, 10);
+        if (isFinite(n) && n > 0) socket.emit('host:simAdd', { count: n });
+      });
+    });
+    if (els.simClearBtn) els.simClearBtn.addEventListener('click', () => socket.emit('host:simClear'));
+
     document.querySelectorAll('#teamModeSeg button').forEach((b) => {
       b.addEventListener('click', () => socket.emit('host:settings', { teamMode: b.dataset.team === 'true' }));
     });
@@ -696,6 +705,7 @@
     els.joinBadge.innerHTML = Q.icon('users') + `<span>참가자 ${state.participants.length}</span>`;
     els.participantCountBadge.textContent = `${state.participants.length}명`;
     $('qrJoinCount').textContent = `현재 참가자 ${state.participants.length}명`;
+    renderPractice();
 
     els.gameGrid.querySelectorAll('.game-btn').forEach((b) => b.classList.toggle('active', b.dataset.id === st.game));
 
@@ -733,6 +743,19 @@
     scheduleParticipantsRender();
   }
 
+  function renderPractice() {
+    const ps = state.participants || [];
+    const sim = ps.filter((p) => p.isSim).length;
+    const real = ps.filter((p) => !p.isSim && p.connected).length;
+    const total = ps.length;
+    if (els.practiceCounts) {
+      els.practiceCounts.textContent = `실제 ${real} · 가상 ${sim}`;
+      els.practiceCounts.classList.toggle('has-sim', sim > 0);
+    }
+    document.querySelectorAll('[data-sim-add]').forEach((b) => { b.disabled = total >= 1000; });
+    if (els.simClearBtn) els.simClearBtn.disabled = sim === 0;
+  }
+
   function renderScoreboard() {
     const top = state.participants.slice(0, 10);
     let html = '';
@@ -740,7 +763,7 @@
       html += '<div class="empty">아직 참가자가 없습니다.<br>QR 코드를 스캔해 참여하게 하세요!</div>';
     } else {
       html += '<div class="score-list">' + top.map((p, i) =>
-        `<div class="score-row ${i === 0 ? 'top' : ''}"><span class="rank">${i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1}</span><span class="dot" style="background:${esc(p.color)}"></span><span class="nm">${esc(p.nickname)}${p.team ? ` <em>${p.team}팀</em>` : ''}</span><span class="pts">${p.score}</span></div>`
+        `<div class="score-row ${i === 0 ? 'top' : ''}${p.isSim ? ' sim' : ''}"><span class="rank">${i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1}</span><span class="dot" style="background:${esc(p.color)}"></span>${p.isSim ? '<span class="tag-sim">연습</span>' : ''}<span class="nm">${esc(p.nickname)}${p.team ? ` <em>${p.team}팀</em>` : ''}</span><span class="pts">${p.score}</span></div>`
       ).join('') + '</div>';
     }
     if (state.settings.teamMode && state.teamScores && state.teamScores.length) {
@@ -761,7 +784,7 @@
     const LIMIT = 100;
     const shown = ps.length > LIMIT ? ps.slice(0, LIMIT) : ps;
     let html = shown.map((p) =>
-      `<div class="p-row"><span class="dot" style="background:${esc(p.color)}"></span><span class="nm">${esc(p.nickname)}${p.team ? ` · ${p.team}팀` : ''}</span><span class="st ${p.connected ? 'on' : 'off'}">${p.connected ? '● 접속' : '○ 오프라인'}</span></div>`
+      `<div class="p-row${p.isSim ? ' sim' : ''}"><span class="dot" style="background:${esc(p.color)}"></span>${p.isSim ? '<span class="tag-sim">연습</span>' : ''}<span class="nm">${esc(p.nickname)}${p.team ? ` · ${p.team}팀` : ''}</span><span class="st ${p.isSim ? 'sim' : (p.connected ? 'on' : 'off')}">${p.isSim ? '가상' : (p.connected ? '● 접속' : '○ 오프라인')}</span></div>`
     ).join('');
     if (ps.length > LIMIT) html += `<div class="p-row muted">… 외 ${ps.length - LIMIT}명</div>`;
     els.participantList.innerHTML = html;
@@ -852,7 +875,8 @@
     ['gameGrid', 'gameControls', 'gamePanelTitle', 'joinBadge', 'participantCountBadge', 'connBadge', 'qrBtn', 'fullBtn',
       'startBtn', 'pauseBtn', 'resetBtn', 'scoreResetBtn', 'participantsClearBtn', 'phaseBadge', 'phaseDetail', 'scoreboard',
       'participantList', 'stageWrap', 'stage', 'danmakuLayer', 'pauseOverlay', 'qrModal', 'qrCanvas', 'qrUrlText', 'qrCopyBtn',
-      'qrDownloadBtn', 'qrJoinCount', 'rankModal', 'rankTitle', 'rankBody', 'toastWrap', 'namesField'].forEach((id) => { els[id] = $(id); });
+      'qrDownloadBtn', 'qrJoinCount', 'rankModal', 'rankTitle', 'rankBody', 'toastWrap', 'namesField',
+      'practiceCounts', 'simClearBtn'].forEach((id) => { els[id] = $(id); });
     // DOM 무대(OX·초성·10초 등)도 캔버스 무대처럼 #stage 너비에 맞춰 --su 스케일을 따른다.
     const updateStageScale = () => {
       const w = els.stage && els.stage.clientWidth ? els.stage.clientWidth : 0;

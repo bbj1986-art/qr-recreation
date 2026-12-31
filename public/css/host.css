@@ -174,6 +174,28 @@ input, select, textarea { font-family: inherit; }
 .mini-btn.danger { color: #FDA4AF; border-color: rgba(255, 51, 102, 0.4); }
 .count-pill { font-family: var(--font-num); font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(0, 240, 255, 0.1); border: 1px solid rgba(0, 240, 255, 0.25); color: var(--cyan); font-variant-numeric: tabular-nums; }
 
+/* ── 연습 모드 (가상 관객) ── */
+.panel-practice { padding: 10px 12px; border-color: rgba(139, 92, 246, 0.32); }
+.panel-practice::before { background: linear-gradient(90deg, #8B5CF6, #00F0FF); box-shadow: 0 0 10px rgba(139, 92, 246, 0.6); }
+.panel-practice h3 { margin-bottom: 7px; }
+.panel-practice h3 .h3-title .ic { color: #C4B5FD; filter: drop-shadow(0 0 6px rgba(139, 92, 246, 0.65)); }
+.sim-pill { background: rgba(139, 92, 246, 0.16); border-color: rgba(139, 92, 246, 0.48); color: #C4B5FD; }
+.sim-pill.has-sim { color: #DDD6FE; box-shadow: 0 0 12px -4px rgba(139, 92, 246, 0.7); }
+.practice-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.practice-row .mini-btn { flex: 1 1 auto; text-align: center; padding: 6px 7px; font-size: 11px; white-space: nowrap; }
+.mini-btn.primary { color: #E0F9FF; border-color: rgba(0, 240, 255, 0.42); background: rgba(0, 240, 255, 0.09); }
+.mini-btn.primary:hover { border-color: var(--cyan); color: #fff; box-shadow: 0 0 16px -8px rgba(0, 240, 255, 0.8); }
+.mini-btn.danger:hover { border-color: var(--red); color: #fff; }
+.practice-hint { font-size: 10.5px; color: var(--muted); line-height: 1.45; margin-top: 6px; }
+.practice-hint b { color: #CBD5E1; }
+.tag-sim {
+  display: inline-flex; align-items: center; flex: 0 0 auto; font-size: 9.5px; font-weight: 800; letter-spacing: .04em;
+  padding: 1px 5px; border-radius: 5px; margin-right: 3px; vertical-align: 1px; white-space: nowrap;
+  color: #DDD6FE; background: rgba(139, 92, 246, 0.22); border: 1px solid rgba(139, 92, 246, 0.58);
+}
+.p-row .st.sim { color: #C4B5FD; }
+.score-row .nm .tag-sim, .p-row .nm .tag-sim { margin-right: 4px; }
+
 /* Game grid — bento HUD cards */
 .game-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
 .game-btn {
@@ -285,9 +307,10 @@ input, select, textarea { font-family: inherit; }
 .p-row { display: flex; align-items: center; gap: 7px; font-size: 12.5px; padding: 4px 6px; border-radius: 7px; background: rgba(10, 15, 28, 0.82); }
 .p-row .dot { width: 8px; height: 8px; border-radius: 50%; }
 .p-row .nm { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
-.p-row .st { font-size: 10px; color: var(--muted); }
+.p-row .st { font-size: 10px; color: var(--muted); flex: 0 0 auto; white-space: nowrap; }
 .p-row .st.on { color: #6EE7B7; }
 .p-row .st.off { color: #FDA4AF; }
+.p-row.sim { border: 1px dashed rgba(139, 92, 246, 0.26); }
 
 /* ── Stage ── */
 #stageWrap {

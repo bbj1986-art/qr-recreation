@@ -121,7 +121,7 @@
       q.rank.innerHTML = rows.map((p, i) => `<div class="ox-rank-row ${i === 0 ? 'first' : ''}">` +
         `<span class="rr-rank">${i + 1}</span>` +
         `<span class="rr-dot" style="background:${esc(p.color || '#94a3b8')}"></span>` +
-        `<span class="rr-name">${esc(p.nickname)}${p.team ? ` <small>${p.team}팀</small>` : ''} <small>정답 ${p.correctCount || 0}</small></span>` +
+        `<span class="rr-name">${p.isSim ? '<span class="tag-sim">연습</span>' : ''}${esc(p.nickname)}${p.team ? ` <small>${p.team}팀</small>` : ''} <small>정답 ${p.correctCount || 0}</small></span>` +
         `<span class="rr-pts">${p.score}점</span></div>`).join('');
     }
 
@@ -134,7 +134,7 @@
         const trs = rows.map((p) => {
           const last = p.lastRank ? `${fmtSec(p.lastElapsedMs)} · ${p.lastRank}등 +${p.lastPoints}점` : '—';
           return `<tr class="${p.rank <= 3 ? 'top' : ''}"><td class="r-rank">${medal(p.rank)}</td>` +
-            `<td><span class="r-color" style="background:${esc(p.color || '#94a3b8')}"></span>${esc(p.nickname)}${p.team ? ` <small>(${p.team}팀)</small>` : ''}</td>` +
+            `<td><span class="r-color" style="background:${esc(p.color || '#94a3b8')}"></span>${p.isSim ? '<span class="tag-sim">연습</span>' : ''}${esc(p.nickname)}${p.team ? ` <small>(${p.team}팀)</small>` : ''}</td>` +
             `<td class="r-num">${p.score}점</td><td class="r-num">${p.correctCount || 0}개</td><td class="r-num cs-last">${last}</td></tr>`;
         }).join('');
         html = `<table class="rank-table"><thead><tr><th>순위</th><th>참가자</th><th style="text-align:right">누적 점수</th><th style="text-align:right">정답</th><th style="text-align:right">직전 문제</th></tr></thead><tbody>${trs}</tbody></table>`;
@@ -166,7 +166,7 @@
       podiumShown = true;
       const res = (g && g.results) ? g.results : ((g && g.ranking) ? g.ranking : []);
       const top = res.slice(0, 3).map((r, i) => ({
-        rank: i + 1, name: r.nickname, color: r.color,
+        rank: i + 1, name: (r.isSim ? '[연습] ' : '') + r.nickname, color: r.color,
         detail: `${r.score}점 · 정답 ${r.correctCount || 0}개`
       }));
       ui.innerHTML = U.podiumHtml({

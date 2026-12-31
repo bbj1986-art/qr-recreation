@@ -79,7 +79,7 @@
       });
       const btn = ui.querySelector('[data-podium-full]');
       if (btn) btn.onclick = () => {
-        const rows = results.map((r) => `<tr class="${r.rank <= 3 ? 'top' : ''}"><td class="r-rank">${r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : r.rank}</td><td>${U.escapeHtml(r.nickname)}</td><td class="r-num">${r.count}개</td></tr>`).join('');
+        const rows = results.map((r) => `<tr class="${r.rank <= 3 ? 'top' : ''}"><td class="r-rank">${r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : r.rank}</td><td>${r.isSim ? '<span class="tag-sim">연습</span>' : ''}${U.escapeHtml(r.nickname)}</td><td class="r-num">${r.count}개</td></tr>`).join('');
         host.showRankModal('풍선 터뜨리기 전체 순위', `<table class="rank-table"><thead><tr><th>순위</th><th>참가자</th><th style="text-align:right">터뜨린 풍선</th></tr></thead><tbody>${rows}</tbody></table>`);
       };
       confetti = [];

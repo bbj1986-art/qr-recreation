@@ -46,6 +46,17 @@
 
   <div class="layout">
     <aside id="admin">
+      <section class="panel panel-practice" id="practicePanel">
+        <h3><span class="h3-title"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6"/><path d="M10 3v6l-5.5 9.5A2 2 0 0 0 6.2 21h11.6a2 2 0 0 0 1.7-2.5L14 9V3"/><path d="M8.5 15h7"/></svg>연습 모드</span> <span id="practiceCounts" class="count-pill sim-pill">실제 0 · 가상 0</span></h3>
+        <div class="practice-row">
+          <button type="button" class="mini-btn primary" data-sim-add="10">10명 추가</button>
+          <button type="button" class="mini-btn primary" data-sim-add="30">30명 추가</button>
+          <button type="button" class="mini-btn primary" data-sim-add="100">100명 추가</button>
+          <button type="button" class="mini-btn danger" id="simClearBtn">가상 관객 비우기</button>
+        </div>
+        <div class="practice-hint">가상 관객은 12종 게임을 실제 규칙대로 자동 플레이합니다. <b>[연습]</b> 배지로 실제 관객과 구분되며, <b>가상 관객 비우기</b>는 실제 접속 관객을 유지한 채 가상 관객만 즉시 정리합니다.</div>
+      </section>
+
       <section class="panel panel-games">
         <h3><span class="h3-title"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>게임 선택</span></h3>
         <div id="gameGrid" class="game-grid"></div>

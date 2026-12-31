@@ -121,7 +121,7 @@
         html = '<div class="empty">아직 참가자가 없습니다.</div>';
       } else {
         const rows = ps.map((p, i) => `<tr class="${i < 3 ? 'top' : ''}"><td class="r-rank">${medal(i + 1)}</td>` +
-          `<td><span class="r-color" style="background:${esc(p.color || '#94a3b8')}"></span>${esc(p.nickname)}${p.team ? ` <small>(${p.team}팀)</small>` : ''}</td>` +
+          `<td><span class="r-color" style="background:${esc(p.color || '#94a3b8')}"></span>${p.isSim ? '<span class="tag-sim">연습</span>' : ''}${esc(p.nickname)}${p.team ? ` <small>(${p.team}팀)</small>` : ''}</td>` +
           `<td class="r-num">${p.score}점</td></tr>`).join('');
         html = `<table class="rank-table"><thead><tr><th>순위</th><th>참가자</th><th style="text-align:right">누적 점수</th></tr></thead><tbody>${rows}</tbody></table>`;
       }
@@ -157,7 +157,7 @@
       q.rank.innerHTML = top.map((p, i) => `<div class="ox-rank-row ${i === 0 ? 'first' : ''}">` +
         `<span class="rr-rank">${i + 1}</span>` +
         `<span class="rr-dot" style="background:${esc(p.color || '#94a3b8')}"></span>` +
-        `<span class="rr-name">${esc(p.nickname)}${p.team ? ` <small>${p.team}팀</small>` : ''}</span>` +
+        `<span class="rr-name">${p.isSim ? '<span class="tag-sim">연습</span>' : ''}${esc(p.nickname)}${p.team ? ` <small>${p.team}팀</small>` : ''}</span>` +
         `<span class="rr-pts">${p.score}점</span></div>`).join('');
     }
 
@@ -177,7 +177,7 @@
       if (podiumShown) return;
       podiumShown = true;
       const ps = rankList();
-      const top = ps.slice(0, 3).map((p, i) => ({ rank: i + 1, name: p.nickname, color: p.color, detail: `${p.score}점` }));
+      const top = ps.slice(0, 3).map((p, i) => ({ rank: i + 1, name: (p.isSim ? '[연습] ' : '') + p.nickname, color: p.color, detail: `${p.score}점` }));
       ui.innerHTML = U.podiumHtml({
         title: 'OX 퀴즈 최종 결과',
         subtitle: `${g && g.history ? g.history.length : (g ? g.round : 0)}문제 완료 · 누적 점수 순위`,

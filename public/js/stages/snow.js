@@ -81,7 +81,7 @@
       const btn = ui.querySelector('[data-podium-full]');
       if (btn) btn.onclick = () => {
         const medal = (r) => String(r);
-        const rows = results.map((r) => `<tr class="${r.rank <= 3 ? 'top' : ''}"><td class="r-rank">${medal(r.rank)}</td><td><span class="r-color" style="background:${U.escapeHtml(r.color)}"></span>${U.escapeHtml(r.name)}${r.isTeam ? ' <small>(팀)</small>' : ''}${r.isBot ? ' <small>(AI)</small>' : ''}</td><td>${r.alive ? '생존' : (r.koAt != null ? (r.koAt / 1000).toFixed(1) + '초에 OUT' : 'OUT')}</td><td class="r-num">HP ${r.hp}</td><td class="r-num">${r.thrown}회 · ${r.hitDealt} 피해</td></tr>`).join('');
+        const rows = results.map((r) => `<tr class="${r.rank <= 3 ? 'top' : ''}"><td class="r-rank">${medal(r.rank)}</td><td><span class="r-color" style="background:${U.escapeHtml(r.color)}"></span>${U.escapeHtml(r.name)}${r.isSim ? ' <span class="tag-sim">연습</span>' : ''}${r.isTeam ? ' <small>(팀)</small>' : ''}${r.isBot ? ' <small>(AI)</small>' : ''}</td><td>${r.alive ? '생존' : (r.koAt != null ? (r.koAt / 1000).toFixed(1) + '초에 OUT' : 'OUT')}</td><td class="r-num">HP ${r.hp}</td><td class="r-num">${r.thrown}회 · ${r.hitDealt} 피해</td></tr>`).join('');
         host.showRankModal('눈싸움 전체 순위', `<table class="rank-table"><thead><tr><th>순위</th><th>눈사람</th><th>결과</th><th style="text-align:right">체력</th><th style="text-align:right">전적</th></tr></thead><tbody>${rows}</tbody></table>`);
       };
       confetti = [];
